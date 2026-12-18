@@ -1,0 +1,10 @@
+/dist/
+/dist-uos-arm64/
+/chrome-profile/
+/.workbuddy/
+build.log
+*.log
+__pycache__/
+/target
+/config/config.toml
+.DS_Store

@@ -1,0 +1,39 @@
+[package]
+name = "review-guard"
+version = "0.1.0"
+edition = "2021"
+description = "网页审核任务监测与多通道提醒（声音/灯带/系统通知/托盘）"
+license = "MIT"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.21"
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+anyhow = "1"
+notify-rust = "4"
+# 关闭 libudev 特性：串口按设备名（如 /dev/ttyACM0）直接打开，Linux 静态构建无需 libudev
+serialport = { version = "4", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+rodio = "0.17"
+tray-icon = "0.10"
+winit = "0.29"
+windows-sys = { version = "0.52", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
+  "Win32_UI_Controls_Dialogs",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Power",
+  "Win32_System_SystemInformation",
+  "Win32_System_Console",
+  "Win32_System_Threading",
+] }
+
+[profile.release]
+strip = true

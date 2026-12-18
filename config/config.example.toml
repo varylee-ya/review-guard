@@ -1,0 +1,103 @@
+# ============================================================
+# 审核任务提醒 - 配置示例
+# 说明：程序首次运行若同目录没有 config.toml 会自动生成默认配置。
+#      推荐用内置设置窗口修改（托盘菜单「打开设置」或 review-guard.exe --settings），
+#      也可复制本文件为 config.toml 手动编辑，保存后运行中的程序会自动热加载。
+# ============================================================
+
+[browser]
+# 浏览器调试端口；一般保持 9222 即可
+cdp_port = 9222
+# 审核页地址：程序启动时会自动打开；留空则只打开浏览器，由你手动进入审核页
+# 测试服务页面可填 http://127.0.0.1:8765/debug/mock-review-page.html
+start_url = "http://10.190.137.52:30009/sso/login"
+# 启动程序时，若调试端口未开启，是否自动以调试模式启动浏览器（无需手动运行批处理）
+auto_launch = true
+# 自动启动的浏览器："auto"（优先 Chrome，其次 Edge）、"chrome"、"edge"
+browser = "auto"
+# 调试浏览器用户目录（相对配置文件目录或绝对路径），用于保留登录状态
+profile_dir = "chrome-profile"
+# 高级（一般无需修改）：是否按 url_keyword 匹配标签页；
+# false = 自动使用审核页所在标签页或打开的第一个普通页面
+use_url_keyword = false
+# 仅 use_url_keyword = true 时使用：目标标签页 URL 关键字
+url_keyword = ""
+
+[monitor]
+# 多久刷新一次页面并读取任务（秒，默认 60）
+refresh_interval_secs = 60
+# 任务识别方式：
+#   "auto"     = 自动识别页面上的任务列表（推荐，默认，无需填写选择器）
+#   "selector" = 使用下面的 CSS 选择器手动指定
+extract_mode = "auto"
+# 单个任务项的 CSS 选择器（仅 extract_mode = "selector" 时使用）
+task_selector = "auto"
+# 任务唯一 ID 的属性名（可留空：优先 data-task-id、data-id，否则用任务文本作为 ID）
+task_id_attr = ""
+# 触发模式：
+#   "any" = 每次检测到有任务就提醒
+#   "new" = 仅当出现新任务（从未提醒过）时提醒
+trigger_mode = "new"
+# 状态文件：保存已提醒过的任务 ID，相对路径相对程序目录
+state_file = "review-state.json"
+
+# ------------------------------------------------------------
+# 提示方式（可多选：每个通道 enabled 独立开关，设置窗口里是勾选框）
+# ------------------------------------------------------------
+
+[alerts.sound]
+enabled = true
+# 音频文件（wav / mp3），相对路径相对程序目录；留空则播放内置提示音
+file = ""
+# 音量 0.0 ~ 1.0
+volume = 0.8
+
+[alerts.notification]
+enabled = true
+title = "审核任务提醒"
+
+[alerts.tray]
+# 有任务时托盘图标高亮并显示待处理数量
+enabled = true
+
+[alerts.serial]
+# ESP32 灯带提示（需正确配置 [serial] 与 [led]）
+enabled = true
+
+[alerts.screensaver]
+# 打断屏幕保护：提醒触发时模拟一次鼠标微移 + Shift 按键，退出正在运行的屏幕保护
+enabled = true
+
+[alerts.wake_screen]
+# 打断屏幕省电：提醒触发时唤醒显示器并重置空闲休眠计时（亮起屏幕）
+enabled = true
+
+[ui]
+# 启动后隐藏程序自己的控制台窗口（只保留托盘图标；--once / --help 始终显示输出）
+hide_window = true
+# 开机自动启动（登录系统后自动运行本程序；Windows 写入当前用户启动项，无需管理员权限）
+autostart = false
+
+[serial]
+# 串口设备：Windows 如 COM3，Linux 如 /dev/ttyACM0
+port = "COM3"
+baud_rate = 115200
+reconnect_interval_secs = 5
+
+[led]
+# 灯珠数量：1 米 60 颗灯带截 20 厘米 = 12 颗
+count = 12
+# 出现新任务时的灯效
+# 可选：rainbow(彩虹流动) comet(流星拖尾) breath(呼吸) pulse(脉冲波浪)
+#       chase(跑马灯) blink(闪烁) sparkle(星光闪烁) solid(常亮)
+#       stack(任务计数条) off(熄灭)
+effect_new = "rainbow"
+# 有任务待处理（非新增时刻）的灯效；无任务时一律全黑
+effect_task = "breath"
+# 有任务颜色 / 新任务颜色，格式 "R,G,B"（0-255）
+task_color = "255,60,60"
+new_color = "255,160,0"
+# 动画帧间隔（毫秒），20~300 较合适，越小越快
+step_delay_ms = 60
+# 整体亮度 0~100
+brightness = 70

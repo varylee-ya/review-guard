@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>审核任务中心（调试模拟页）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Microsoft YaHei", sans-serif;
+    background: #f5f6f8;
+    color: #1f2329;
+  }
+  header {
+    background: #2b303b;
+    color: #fff;
+    padding: 16px 24px;
+  }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  header .sub { margin-top: 4px; font-size: 13px; color: #b8bec9; }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 24px;
+    background: #fff;
+    border-bottom: 1px solid #e5e6eb;
+    flex-wrap: wrap;
+  }
+  .stat { font-size: 14px; }
+  .stat b { color: #d9001b; font-size: 18px; }
+  .countdown { color: #86909c; font-size: 13px; }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid #c9cdd4;
+    background: #f2f3f5;
+    border-radius: 6px;
+    padding: 6px 14px;
+    color: #1f2329;
+  }
+  button:hover { background: #e5e6eb; }
+  .btn-add { background: #165dff; border-color: #165dff; color: #fff; }
+  .btn-add:hover { background: #0e42d2; }
+  .contract {
+    margin: 16px 24px 0;
+    padding: 10px 14px;
+    background: #fff7e8;
+    border: 1px solid #ffd591;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #874d00;
+    line-height: 1.8;
+  }
+  .contract code {
+    background: #fff;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: Consolas, monospace;
+  }
+  main { padding: 16px 24px 40px; }
+  #task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  li[data-task-id] {
+    background: #fff;
+    border: 1px solid #e5e6eb;
+    border-left: 4px solid #165dff;
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  .task-main { min-width: 0; }
+  .task-title { font-size: 15px; font-weight: 600; }
+  .task-meta { margin-top: 6px; font-size: 12px; color: #86909c; }
+  .task-meta span { margin-right: 14px; }
+  .btn-handle {
+    flex: none;
+    color: #d9001b;
+    border-color: #f5a3a3;
+    background: #fff;
+  }
+  .btn-handle:hover { background: #ffece8; }
+  .diag {
+    margin: 16px 24px 0;
+    padding: 10px 14px;
+    background: #f2f3f5;
+    border: 1px solid #c9cdd4;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #4e5969;
+    line-height: 1.9;
+  }
+  .diag code { background: #fff; padding: 1px 5px; border-radius: 3px; font-family: Consolas, monospace; word-break: break-all; }
+  .diag b { color: #d9001b; }
+  .empty { color: #86909c; font-size: 14px; padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>审核任务中心 <span style="font-size:13px;font-weight:400;opacity:.7;">（调试模拟页）</span></h1>
+  <div class="sub">此页仅用于本地联调，模拟审核任务的不定时产生与处理</div>
+</header>
+
+<div class="toolbar">
+  <div class="stat">当前显示：<b id="task-count">0</b> 条</div>
+  <div class="countdown" id="pending-hint">后台待刷新：0 条</div>
+  <div class="countdown" id="countdown">下一条任务：-- 秒后</div>
+  <button class="btn-add" id="btn-add">后台加一条</button>
+</div>
+
+<div class="contract">
+  程序抓取约定（后续配置用）：容器 <code>#task-list</code> · 任务项 <code>li[data-task-id]</code> ·
+  标题 <code>.task-title</code> · 任务ID属性 <code>data-task-id</code> · 计数 <code>#task-count</code><br>
+  后台每 30~60 秒自动新增一条任务，<b>刷新页面（F5）后才会显示</b>——模拟真实系统需刷新才能看到新审核任务。
+</div>
+
+<div class="diag">
+  诊断信息：<br>
+  当前页面地址：<code id="diag-url">--</code><br>
+  运行模式：<code id="diag-origin">--</code><br>
+  <b>提示</b>：推荐通过 <code>start-chrome-windows.bat</code> 启动本地测试服务后访问本页（任务保存在服务端，程序刷新页面不会重置后台产生任务）；
+  直接双击本文件打开时为本地存储模式，请始终在同一地址、同一标签页里操作。
+</div>
+
+<main>
+  <ul id="task-list"></ul>
+</main>
+
+<script>
+  var STORE_KEY = 'mock_review_pending';
+  var SHOWN_KEY = 'mock_review_shown';
+  var SEQ_KEY = 'mock_review_seq';
+  var NEXT_KEY = 'mock_review_next_at';
+  var isServer = location.protocol === 'http:' || location.protocol === 'https:';
+
+  var listEl = document.getElementById('task-list');
+  var countEl = document.getElementById('task-count');
+  var countdownEl = document.getElementById('countdown');
+  var pendingEl = document.getElementById('pending-hint');
+
+  var types = ['内容审核', '资质审核', '举报处理', '用户申诉', '广告复核'];
+  var titles = [
+    '用户发布的图文内容待复核',
+    '商家资质材料提交待审核',
+    '举报：疑似违规营销信息',
+    '用户申诉：账号受限请求复核',
+    '广告素材合规性检查',
+    '评论区敏感词命中待判定'
+  ];
+  var submitters = ['张伟', '李娜', '王强', '陈静', '刘洋', '赵敏', '随机用户'];
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+  // ================= 本地文件模式（file://）数据层 =================
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function loadPending() {
+    try {
+      var raw = lsGet(STORE_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) return [];
+      arr.forEach(function(t) {
+        if (!t.created_at && t.time) {
+          var ms = Date.parse(String(t.time).replace(/-/g, '/'));
+          t.created_at = isNaN(ms) ? Date.now() : ms;
+        }
+      });
+      return arr;
+    } catch (e) { return []; }
+  }
+  function savePending(list) { lsSet(STORE_KEY, JSON.stringify(list)); }
+  function loadShown() {
+    try {
+      var raw = lsGet(SHOWN_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function saveShown(ids) { lsSet(SHOWN_KEY, JSON.stringify(ids)); }
+  function getSeq() { var n = parseInt(lsGet(SEQ_KEY), 10); return isNaN(n) ? 0 : n; }
+  function bumpSeq() { var n = getSeq() + 1; lsSet(SEQ_KEY, String(n)); return n; }
+  function makeLocalTask() {
+    var d = new Date();
+    var seq = bumpSeq();
+    return {
+      id: 'SH' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(seq),
+      type: pick(types),
+      title: pick(titles),
+      submitter: pick(submitters),
+      created_at: Date.now()
+    };
+  }
+  function localUnseen() {
+    var pending = loadPending();
+    var shown = loadShown();
+    return pending.filter(function(t) { return shown.indexOf(t.id) === -1; }).length;
+  }
+
+  // ================= 渲染 =================
+  function render(tasks) {
+    if (tasks.length === 0) {
+      listEl.innerHTML = '<div class="empty">暂无待审核任务</div>';
+    } else {
+      listEl.innerHTML = tasks.map(function(t) {
+        return '<li data-task-id="' + t.id + '">' +
+          '<div class="task-main">' +
+            '<div class="task-title">' + t.title + '</div>' +
+            '<div class="task-meta">' +
+              '<span>任务ID：' + t.id + '</span>' +
+              '<span>类型：' + t.type + '</span>' +
+              '<span>提交人：' + t.submitter + '</span>' +
+              '<span>提交时间：' + fmtTime(t.created_at) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<button class="btn-handle" data-remove="' + t.id + '">标记已处理</button>' +
+        '</li>';
+      }).join('');
+    }
+    countEl.textContent = tasks.length;
+  }
+
+  function updateDiag() {
+    document.getElementById('diag-url').textContent = location.href;
+    document.getElementById('diag-origin').textContent = isServer
+      ? ('本地测试服务 · ' + location.origin)
+      : (location.origin || '(file://，按文件路径隔离)');
+  }
+
+  var displayed = [];
+  var nextAt = Date.now() + 30000 + Math.floor(Math.random() * 30001);
+  var localTimer = null;
+
+  // ================= 服务模式（http） =================
+  function postJSON(url, data) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {})
+    }).then(function(r) { return r.json(); });
+  }
+
+  function serverRefresh() {
+    return fetch('/api/state', { cache: 'no-store' }).then(function(r) { return r.json(); }).then(function(d) {
+      displayed = d.tasks || [];
+      render(displayed);
+      pendingEl.textContent = '后台待刷新：0 条';
+      if (typeof d.next_in === 'number') nextAt = Date.now() + d.next_in * 1000;
+      updateDiag();
+    }).catch(function() {
+      pendingEl.textContent = '测试服务连接失败，请用 start-chrome-windows.bat 重新启动';
+    });
+  }
+
+  function serverPollPending() {
+    return fetch('/api/pending', { cache: 'no-store' }).then(function(r) { return r.json(); }).then(function(d) {
+      pendingEl.textContent = '后台待刷新：' + (d.unseen || 0) + ' 条';
+      if (typeof d.next_in === 'number') nextAt = Date.now() + d.next_in * 1000;
+    }).catch(function() {});
+  }
+
+  // ================= 本地文件模式 =================
+  function scheduleLocal() {
+    clearTimeout(localTimer);
+    var delay = Math.max(0, nextAt - Date.now());
+    localTimer = setTimeout(function() {
+      var pending = loadPending();
+      pending.unshift(makeLocalTask());
+      savePending(pending);
+      nextAt = Date.now() + 30000 + Math.floor(Math.random() * 30001);
+      lsSet(NEXT_KEY, String(nextAt));
+      pendingEl.textContent = '后台待刷新：' + localUnseen() + ' 条';
+      scheduleLocal();
+    }, delay);
+  }
+
+  function initLocal() {
+    displayed = loadPending();
+    if (displayed.length === 0) {
+      displayed = [makeLocalTask(), makeLocalTask()];
+      savePending(displayed);
+    }
+    render(displayed);
+    saveShown(displayed.map(function(t) { return t.id; }));
+    pendingEl.textContent = '后台待刷新：0 条';
+    updateDiag();
+    var savedNext = parseInt(lsGet(NEXT_KEY), 10);
+    nextAt = (!isNaN(savedNext) && savedNext > Date.now()) ? savedNext
+      : Date.now() + 30000 + Math.floor(Math.random() * 30001);
+    // 记录下次生成时间：页面被程序反复刷新也能继续倒计时，不会每次刷新都重置
+    lsSet(NEXT_KEY, String(nextAt));
+    scheduleLocal();
+  }
+
+  // ================= 交互 =================
+  listEl.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-remove]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-remove');
+    if (isServer) {
+      postJSON('/api/tasks/remove', { id: id }).then(function(d) {
+        displayed = d.tasks || [];
+        render(displayed);
+        pendingEl.textContent = '后台待刷新：' + (d.unseen || 0) + ' 条';
+      });
+    } else {
+      var pending = loadPending().filter(function(t) { return t.id !== id; });
+      savePending(pending);
+      saveShown(loadShown().filter(function(sid) { return sid !== id; }));
+      displayed = pending;
+      render(displayed);
+      pendingEl.textContent = '后台待刷新：' + localUnseen() + ' 条';
+    }
+  });
+
+  document.getElementById('btn-add').addEventListener('click', function() {
+    if (isServer) {
+      postJSON('/api/tasks/add', {}).then(function(d) {
+        pendingEl.textContent = '后台待刷新：' + (d.unseen || 0) + ' 条';
+        if (typeof d.next_in === 'number') nextAt = Date.now() + d.next_in * 1000;
+      });
+    } else {
+      var pending = loadPending();
+      pending.unshift(makeLocalTask());
+      savePending(pending);
+      pendingEl.textContent = '后台待刷新：' + localUnseen() + ' 条';
+    }
+  });
+
+  // ================= 倒计时与启动 =================
+  setInterval(function() {
+    var left = Math.max(0, Math.ceil((nextAt - Date.now()) / 1000));
+    countdownEl.textContent = '下一条任务：' + left + ' 秒后（刷新页面后可见）';
+  }, 1000);
+
+  if (isServer) {
+    serverRefresh();
+    setInterval(serverPollPending, 2000);
+  } else {
+    initLocal();
+  }
+</script>
+</body>
+</html>
