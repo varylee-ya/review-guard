@@ -45,6 +45,8 @@ pub struct CdpClient {
     last_task_href: String,
     /// 未检测到审核页面时是否已打印过提示（避免每轮重复输出）
     no_review_logged: bool,
+    /// 当前是浏览器「无法访问此网站」错误页时是否已打印过提示
+    net_error_logged: bool,
 }
 
 /// 一个 frame 的执行上下文
@@ -191,6 +193,7 @@ impl CdpClient {
             last_task_frame_id: None,
             last_task_href: String::new(),
             no_review_logged: false,
+            net_error_logged: false,
         };
         // 开启 Page 域，才能收到 Page.loadEventFired
         let _ = client.call("Page.enable", json!({})).await;
@@ -451,8 +454,15 @@ impl CdpClient {
 
         let frame_count = results.len();
         let mut best: Option<(i64, FrameProbe)> = None;
+        let mut net_err: Option<Value> = None;
         for (ctx, v) in results {
             if !v.is_object() {
+                continue;
+            }
+            if is_net_error(&v) {
+                if net_err.is_none() {
+                    net_err = Some(v);
+                }
                 continue;
             }
             let score = frame_score(&v);
@@ -481,7 +491,9 @@ impl CdpClient {
                 Ok(p)
             }
             None => Ok(FrameProbe {
-                value: json!({"ids": [], "count": 0, "auto": "none", "rows": 0}),
+                value: net_err.unwrap_or_else(
+                    || json!({"ids": [], "count": 0, "auto": "none", "rows": 0}),
+                ),
                 frame: None,
                 is_top: true,
                 href: String::new(),
@@ -555,6 +567,15 @@ impl CdpClient {
     /// - 普通页面（无 iframe）仍按整页刷新
     pub async fn refresh_and_extract(&mut self, js: &str) -> Result<Value> {
         let probe = self.probe_frames(js).await?;
+        // 浏览器「无法访问此网站」错误页：不是审核页面，不计任务、不刷新
+        if is_net_error(&probe.value) {
+            if !self.net_error_logged {
+                println!("[监测] 页面暂无法访问（浏览器错误页），不读取任务、不刷新页面");
+                self.net_error_logged = true;
+            }
+            return Ok(probe.value);
+        }
+        self.net_error_logged = false;
         self.remember_task_frame(&probe);
         let pre_count = value_count(&probe.value);
         let frame_count = probe.frame_count;
@@ -907,10 +928,18 @@ fn value_count(v: &Value) -> u64 {
     v.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
 }
 
+/// 提取脚本是否报告当前页面是浏览器网络错误页
+fn is_net_error(v: &Value) -> bool {
+    v.get("neterr").and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
 /// 给各 frame 的提取结果打分：
 /// - 读到任务（count>0）最高；
 /// - 没读到任务但看起来是列表页（strong）次之，用于 0 条任务时仍能找到要刷新的 iframe
 fn frame_score(v: &Value) -> i64 {
+    if is_net_error(v) {
+        return 0;
+    }
     let count = value_count(v) as i64;
     let strong = v.get("strong").and_then(|x| x.as_bool()).unwrap_or(false);
     let auto = v.get("auto").and_then(|x| x.as_str()).unwrap_or("none");
@@ -945,6 +974,15 @@ pub fn build_extract_js(mode: ExtractMode, selector: &str, id_attr: &str) -> Str
         r#"(function(){{
   var sel = {sel};
   var attr = {attr};
+  var nerr=false; try{{
+    var hh=String(location.href);
+    if(hh.indexOf('chrome-error://')===0||hh.indexOf('edge-error://')===0||hh.indexOf('about:neterror')===0) nerr=true;
+    else if(document.getElementById('main-frame-error')||document.getElementById('sub-frame-error')) nerr=true;
+    else if(document.body && /(^|\s)neterr(\s|$)/.test(document.body.className||'')) nerr=true;
+  }}catch(e){{}}
+  var it0=false; try{{ it0=(window===window.top); }}catch(e){{}}
+  var hf0=''; try{{ hf0=String(location.href); }}catch(e){{}}
+  if(nerr) return {{ids:[],count:0,auto:'selector',top:it0,href:hf0,strong:false,neterr:true}};
   var nodes = document.querySelectorAll(sel);
   var ids = [];
   for (var i = 0; i < nodes.length; i++) {{
@@ -967,6 +1005,24 @@ pub fn build_extract_js(mode: ExtractMode, selector: &str, id_attr: &str) -> Str
 /// 自动识别任务列表：不依赖用户填写 CSS 选择器
 const AUTO_EXTRACT_JS: &str = r#"(function(){
   var attrPref = __ID_ATTR__;
+  function isNetErr(){
+    try{
+      var h=''; try{ h=String(location.href); }catch(e){}
+      if(h.indexOf('chrome-error://')===0||h.indexOf('edge-error://')===0||h.indexOf('about:neterror')===0) return true;
+      if(document.getElementById('main-frame-error')||document.getElementById('sub-frame-error')) return true;
+      if(document.body && /(^|\s)neterr(\s|$)/.test(document.body.className||'')) return true;
+      var t=document.title||'';
+      if(/无法访问此网站|无法显示此网页|网页无法打开|This site can.t be reached|This page isn.t working|ERR_[A-Z_]{3,}/.test(t)) return true;
+    }catch(e){}
+    return false;
+  }
+  function netRes(){
+    var r={ids:[],count:0,auto:'none',rows:0,strong:false,neterr:true};
+    r.top=false; try{ r.top=(window===window.top); }catch(e){}
+    r.href=''; try{ r.href=String(location.href); }catch(e){}
+    return r;
+  }
+  if(isNetErr()) return netRes();
   var KEY = /待审|待处理|审核|审批|复审|复核|任务|工单|申请|举报|申诉|投诉|待办|pending|review|todo/i;
   var STATE_CLS = /(^|[-_])(alt|even|odd|selected|active|hover|over|striped|stripe|zebra|highlight|current|checked|focus|disabled)($|[-_])/i;
   function vis(el){
@@ -1081,6 +1137,7 @@ const AUTO_EXTRACT_JS: &str = r#"(function(){
     return {ids: ids, count: count, auto: tag, rows: out.length};
   }
   function meta(res){
+    if(isNetErr()) return netRes();
     res.top = false; try{ res.top = (window === window.top); }catch(e){}
     res.href = ''; try{ res.href = String(location.href); }catch(e){}
     res.strong = false; try{
@@ -1129,6 +1186,8 @@ const AUTO_EXTRACT_JS: &str = r#"(function(){
       var items = groups[key2];
       if(items.length < 1) continue;
       var tag = items[0].tagName;
+      // 跳过纯按钮/输入控件组（例如浏览器错误页、弹窗的按钮区），避免误识别为任务列表
+      if(tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT') continue;
       var act = 0, kw = 0, textOk = 0;
       for(var i=0;i<Math.min(items.length,5);i++){
         var t = txt(items[i]);

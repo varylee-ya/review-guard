@@ -9,43 +9,53 @@
 use crate::config::{Config, ExtractMode, LedConfig, TriggerMode, EFFECTS};
 use crate::notify::serial;
 use anyhow::{anyhow, Result};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use windows_sys::Win32::Foundation::{HWND, HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, HINSTANCE, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontW, DeleteObject, GetSysColorBrush, SetBkMode, SetTextColor, COLOR_BTNFACE, HDC,
-    TRANSPARENT,
+    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush,
+    DeleteDC, DeleteObject, EndPaint, FillRect, FrameRect, GetSysColorBrush, InvalidateRect,
+    SelectObject, SetBkMode, SetTextColor, UpdateWindow, BITMAPINFO, BI_RGB, COLOR_BTNFACE,
+    COLOR_BTNSHADOW, DIB_RGB_COLORS, HDC, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForSystem, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, ReleaseCapture, SetCapture};
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
 };
 use windows_sys::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OPENFILENAMEW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
-    OFN_PATHMUSTEXIST,
+    GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+    OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetDlgItem,
-    GetMessageW, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, IsWindow, LoadCursorW,
-    LoadIconW, LoadImageW, MessageBoxW, PostQuitMessage, RegisterClassExW, SendMessageW,
-    SetDlgItemTextW, SetForegroundWindow, ShowWindow, TranslateMessage, WNDCLASSEXW, BM_GETCHECK,
-    BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_PUSHBUTTON, CB_ADDSTRING,
-    CB_FINDSTRINGEXACT, CB_GETCOUNT, CB_GETCURSEL, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_RESETCONTENT,
-    CB_SETCURSEL, CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, IDC_ARROW,
-    IMAGE_ICON, LR_DEFAULTCOLOR, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
-    SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_SETFONT, WS_CAPTION, WS_CHILD, WS_GROUP, WS_MINIMIZEBOX,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetDlgItem, GetMessageW,
+    GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, IsWindow, LoadCursorW, LoadIconW,
+    LoadImageW, MessageBoxW, PostQuitMessage, RegisterClassExW, SendMessageW, SetDlgItemTextW,
+    SetForegroundWindow, ShowWindow, SystemParametersInfoW, TranslateMessage,
+    WNDCLASSEXW, BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
+    BS_PUSHBUTTON, CB_ADDSTRING, CB_FINDSTRINGEXACT, CB_GETCOUNT, CB_GETCURSEL, CB_GETLBTEXT,
+    CB_GETLBTEXTLEN, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW,
+    EN_CHANGE, ES_AUTOHSCROLL, IDC_ARROW, IMAGE_ICON, LR_DEFAULTCOLOR, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+    SW_HIDE, SW_RESTORE, SW_SHOW, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CREATE,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WM_SETFONT, WS_CAPTION, WS_CHILD, WS_GROUP, WS_MINIMIZEBOX, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "ReviewGuardSettingsWnd";
 const ADV_CLASS_NAME: &str = "ReviewGuardAdvancedWnd";
+/// 设置窗口客户区尺寸（逻辑像素，实际按 DPI 缩放）
 const WIN_W: i32 = 940;
-const WIN_H: i32 = 660;
-const ADV_W: i32 = 580;
-const ADV_H: i32 = 390;
+const WIN_H: i32 = 624;
+const ADV_W: i32 = 572;
+const ADV_H: i32 = 352;
 
 // ── 主窗口控件 ID ──
 const ID_CHK_SOUND: i32 = 1001;
@@ -120,6 +130,32 @@ const LABEL_STYLE: u32 = WS_CHILD | WS_VISIBLE;
 /// 静态文本水平居中（Win32 SS_CENTER = 0x1）
 const SS_CENTER_STYLE: u32 = 0x0000_0001;
 const COMBO_STYLE: u32 = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | (CBS_DROPDOWNLIST as u32);
+/// RGB 输入框宽度（逻辑像素）：刚好容纳 "255,160,0" 这类文本
+const COLOR_EDIT_W: i32 = 80;
+/// 色条统一尺寸（逻辑像素）：亮度条、色相条、饱和度条共用
+const BAR_W: i32 = 188;
+const BAR_H: i32 = 24;
+/// 各调节条（自绘渐变 + 可拖动标尺）在右列的纵坐标（逻辑像素），横坐标统一为 BAR_X
+const BAR_X: i32 = 718;
+const BAR_Y_BRIGHT: i32 = 38;
+const BAR_Y_HUE_NEW: i32 = 128;
+const BAR_Y_SAT_NEW: i32 = 158;
+const BAR_Y_HUE_TASK: i32 = 188;
+const BAR_Y_SAT_TASK: i32 = 218;
+/// 拖动中的调节条标识（存入 WinState::drag_bar；0 表示未拖动）
+const BAR_BRIGHT: u8 = 1;
+const BAR_HUE_NEW: u8 = 2;
+const BAR_SAT_NEW: u8 = 3;
+const BAR_HUE_TASK: u8 = 4;
+const BAR_SAT_TASK: u8 = 5;
+
+/// 颜色 / 亮度状态：h 色相 0~360，s 饱和度 0~1，v 明度 0~1
+#[derive(Clone, Copy)]
+struct Hsv {
+    h: f64,
+    s: f64,
+    v: f64,
+}
 
 #[derive(Debug, Clone)]
 struct AdvFields {
@@ -165,6 +201,20 @@ struct WinState {
     cfg: Config,
     font: isize,
     adv: AdvFields,
+    /// 界面缩放比例（DPI / 96）
+    scale: f64,
+    /// 窗口所在显示器的 DPI
+    dpi: u32,
+    /// 两行颜色（新任务 / 有任务）的色相、饱和度、明度；valid 为 false 时隐藏标尺
+    hsv_new: Hsv,
+    hsv_task: Hsv,
+    valid_new: bool,
+    valid_task: bool,
+    /// 全局亮度 0~100（与「亮度」输入框同步）；valid 为 false 时隐藏标尺
+    bright: u8,
+    bright_valid: bool,
+    /// 正在拖动的调节条（0 无，BAR_* 常量）
+    drag_bar: u8,
 }
 
 struct AdvState {
@@ -176,6 +226,8 @@ struct AdvState {
 thread_local! {
     static STATE: RefCell<Option<WinState>> = RefCell::new(None);
     static ADV_STATE: RefCell<Option<AdvState>> = RefCell::new(None);
+    /// 当前界面的 DPI 缩放比例（仅 UI 线程使用，供 add() 统一缩放坐标）
+    static UI_SCALE: Cell<f64> = Cell::new(1.0);
 }
 
 /// 当前打开的设置窗口句柄（0 表示未打开），用于重复点击托盘时激活已有窗口
@@ -187,6 +239,446 @@ static ADV_HWND: AtomicIsize = AtomicIsize::new(0);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn px(v: i32, scale: f64) -> i32 {
+    (v as f64 * scale).round() as i32
+}
+
+/// 按当前界面缩放比例换算控件矩形（逻辑像素 -> 物理像素）
+fn scaled_rect(x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let s = UI_SCALE.with(|c| c.get());
+    (px(x, s), px(y, s), px(w, s), px(h, s))
+}
+
+/// 主显示器工作区（物理像素，已扣除任务栏）
+unsafe fn work_area() -> (i32, i32, i32, i32) {
+    let mut rc: RECT = std::mem::zeroed();
+    let ok = SystemParametersInfoW(
+        SPI_GETWORKAREA,
+        0,
+        &mut rc as *mut RECT as *mut c_void,
+        0,
+    );
+    if ok != 0 && rc.right > rc.left && rc.bottom > rc.top {
+        (rc.left, rc.top, rc.right, rc.bottom)
+    } else {
+        (
+            0,
+            0,
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+        )
+    }
+}
+
+/// 给定客户区尺寸（逻辑像素）与 DPI，计算包含标题栏/边框的整窗尺寸（物理像素）
+unsafe fn outer_size(client_w: i32, client_h: i32, style: u32, scale: f64, dpi: u32) -> (i32, i32) {
+    let mut rc = RECT {
+        left: 0,
+        top: 0,
+        right: px(client_w, scale),
+        bottom: px(client_h, scale),
+    };
+    let _ = AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi);
+    ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1))
+}
+
+/// 声明 DPI 感知并计算界面缩放比例：
+/// 正常情况下 = 显示器 DPI / 96（125%→1.25，200%→2.0）；
+/// 若按该比例生成的窗口超出屏幕工作区（小屏 + 高缩放），等比缩小到刚好放下。
+unsafe fn dpi_scale_for(client_w: i32, client_h: i32, style: u32) -> (f64, u32) {
+    // 已是 DPI 感知进程时再次调用会失败，可忽略
+    let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    let dpi = match GetDpiForSystem() {
+        0 => 96,
+        d => d,
+    };
+    let mut scale = (dpi as f64 / 96.0).max(1.0);
+    let (wl, wt, wr, wb) = work_area();
+    let (aw, ah) = ((wr - wl) as f64, (wb - wt) as f64);
+    for _ in 0..6 {
+        let (ww, wh) = outer_size(client_w, client_h, style, scale, dpi);
+        if ww as f64 <= aw && wh as f64 <= ah {
+            break;
+        }
+        let k = ((aw - 8.0) / ww as f64).min((ah - 8.0) / wh as f64);
+        let next = (scale * k * 0.995).max(0.6);
+        let done = (next - scale).abs() < 0.003;
+        scale = next;
+        if done {
+            break;
+        }
+    }
+    (scale, dpi)
+}
+
+/// 解析 "R,G,B" 文本为 COLORREF（0x00BBGGRR）；格式不合法返回 None
+fn parse_rgb(s: &str) -> Option<u32> {
+    let mut vals: Vec<u8> = Vec::new();
+    for part in s.split(|c: char| c == ',' || c == '，' || c == ';' || c == '；' || c.is_whitespace()) {
+        let t = part.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let v: i32 = t.parse().ok()?;
+        vals.push(v.clamp(0, 255) as u8);
+    }
+    if vals.len() == 3 {
+        Some(vals[0] as u32 | ((vals[1] as u32) << 8) | ((vals[2] as u32) << 16))
+    } else {
+        None
+    }
+}
+
+/// HSV 转 RGB（h 0~360，s/v 0~1）
+fn hsv_to_rgb(h: f64, s: f64, v: f64) -> (u8, u8, u8) {
+    let h = ((h % 360.0) + 360.0) % 360.0;
+    let hp = h / 60.0;
+    let c = v * s;
+    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r, g, b) = match hp as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    (
+        ((r + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((g + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((b + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
+}
+
+/// COLORREF 转 HSV；灰色（无彩色）或纯黑时沿用 prev_h，避免色相跳回红色
+fn rgb_to_hsv(cref: u32, prev_h: f64) -> Hsv {
+    let r = (cref & 0xFF) as f64 / 255.0;
+    let g = ((cref >> 8) & 0xFF) as f64 / 255.0;
+    let b = ((cref >> 16) & 0xFF) as f64 / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let s = if max <= 0.0 { 0.0 } else { d / max };
+    let h = if d <= 0.0 {
+        prev_h
+    } else if max == r {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    Hsv { h: ((h % 360.0) + 360.0) % 360.0, s, v: max }
+}
+
+/// 调节条槽位 -> 窗口客户区矩形（物理像素）
+unsafe fn bar_rect(slot: u8) -> RECT {
+    let y = match slot {
+        BAR_BRIGHT => BAR_Y_BRIGHT,
+        BAR_HUE_NEW => BAR_Y_HUE_NEW,
+        BAR_SAT_NEW => BAR_Y_SAT_NEW,
+        BAR_HUE_TASK => BAR_Y_HUE_TASK,
+        _ => BAR_Y_SAT_TASK,
+    };
+    let (x, y, w, h) = scaled_rect(BAR_X, y, BAR_W, BAR_H);
+    RECT { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+fn in_rect(rc: &RECT, x: i32, y: i32) -> bool {
+    x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
+}
+
+unsafe fn hit_bar(x: i32, y: i32) -> Option<u8> {
+    for slot in [BAR_BRIGHT, BAR_HUE_NEW, BAR_SAT_NEW, BAR_HUE_TASK, BAR_SAT_TASK] {
+        let rc = bar_rect(slot);
+        if in_rect(&rc, x, y) {
+            return Some(slot);
+        }
+    }
+    None
+}
+
+/// 按物理横坐标换算标尺在色条内的比例（0~1）
+unsafe fn bar_t(slot: u8, x: i32) -> f64 {
+    let rc = bar_rect(slot);
+    let scale = UI_SCALE.with(|c| c.get());
+    let bw = px(1, scale).max(1);
+    let iw = (rc.right - rc.left) - 2 * bw;
+    if iw <= 1 {
+        return 0.0;
+    }
+    ((x - (rc.left + bw)) as f64 / (iw - 1) as f64).clamp(0.0, 1.0)
+}
+
+/// 失效某条色条；色相条会同时影响本行的饱和度条渐变，一并重绘
+unsafe fn invalidate_bar_row(hwnd: HWND, slot: u8) {
+    if hwnd == 0 {
+        return;
+    }
+    let pair = match slot {
+        BAR_HUE_NEW => Some((BAR_HUE_NEW, BAR_SAT_NEW)),
+        BAR_HUE_TASK => Some((BAR_HUE_TASK, BAR_SAT_TASK)),
+        _ => None,
+    };
+    if let Some((a, b)) = pair {
+        let ra = bar_rect(a);
+        InvalidateRect(hwnd, &ra, 0);
+        let rb = bar_rect(b);
+        InvalidateRect(hwnd, &rb, 0);
+    } else {
+        let rc = bar_rect(slot);
+        InvalidateRect(hwnd, &rc, 0);
+    }
+}
+
+/// RGB 输入框内容变化：解析成功则更新 HSV（沿用旧色相），失败则隐藏该行标尺
+unsafe fn sync_color_from_edit(hwnd: HWND, edit_id: i32, is_new: bool) {
+    let parsed = parse_rgb(&get_text(hwnd, edit_id));
+    STATE.with(|s| {
+        if let Some(st) = s.borrow_mut().as_mut() {
+            let (hsv, valid) = if is_new {
+                (&mut st.hsv_new, &mut st.valid_new)
+            } else {
+                (&mut st.hsv_task, &mut st.valid_task)
+            };
+            if let Some(cref) = parsed {
+                *hsv = rgb_to_hsv(cref, hsv.h);
+                *valid = true;
+            } else {
+                *valid = false;
+            }
+        }
+    });
+    invalidate_bar_row(hwnd, if is_new { BAR_HUE_NEW } else { BAR_HUE_TASK });
+}
+
+/// 亮度输入框内容变化：解析成功更新亮度条，失败隐藏标尺
+unsafe fn sync_bright_from_edit(hwnd: HWND) {
+    let parsed = get_text(hwnd, ID_BRIGHT).trim().parse::<i64>().ok();
+    STATE.with(|s| {
+        if let Some(st) = s.borrow_mut().as_mut() {
+            if let Some(v) = parsed {
+                st.bright = v.clamp(0, 100) as u8;
+                st.bright_valid = true;
+            } else {
+                st.bright_valid = false;
+            }
+        }
+    });
+    invalidate_bar_row(hwnd, BAR_BRIGHT);
+}
+
+/// 点击或拖动某条调节条：按横向比例更新对应参数，并写回同步的输入框
+unsafe fn pick_bar(hwnd: HWND, slot: u8, x: i32) {
+    let t = bar_t(slot, x);
+    match slot {
+        BAR_BRIGHT => {
+            let val = (t * 100.0).round() as u8;
+            set_text(hwnd, ID_BRIGHT, &val.to_string());
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    st.bright = val;
+                    st.bright_valid = true;
+                }
+            });
+            invalidate_bar_row(hwnd, slot);
+        }
+        BAR_HUE_NEW | BAR_SAT_NEW | BAR_HUE_TASK | BAR_SAT_TASK => {
+            let is_new = matches!(slot, BAR_HUE_NEW | BAR_SAT_NEW);
+            let is_hue = matches!(slot, BAR_HUE_NEW | BAR_HUE_TASK);
+            let cur = STATE.with(|s| match s.borrow().as_ref() {
+                Some(st) => {
+                    let h = if is_new { st.hsv_new } else { st.hsv_task };
+                    let ok = if is_new { st.valid_new } else { st.valid_task };
+                    // 输入框内容无效时按默认纯色起步
+                    if ok {
+                        h
+                    } else {
+                        Hsv { h: h.h, s: 1.0, v: 1.0 }
+                    }
+                }
+                None => Hsv { h: 0.0, s: 1.0, v: 1.0 },
+            });
+            let mut nv = cur;
+            if is_hue {
+                nv.h = t * 360.0;
+            } else {
+                nv.s = t;
+            }
+            let (r, g, b) = hsv_to_rgb(nv.h, nv.s, nv.v);
+            let edit_id = if is_new { ID_COLOR_NEW } else { ID_COLOR_TASK };
+            set_text(hwnd, edit_id, &format!("{},{},{}", r, g, b));
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    if is_new {
+                        st.hsv_new = nv;
+                        st.valid_new = true;
+                    } else {
+                        st.hsv_task = nv;
+                        st.valid_task = true;
+                    }
+                }
+            });
+            invalidate_bar_row(hwnd, if is_new { BAR_HUE_NEW } else { BAR_HUE_TASK });
+        }
+        _ => {}
+    }
+    UpdateWindow(hwnd);
+}
+
+/// 绘制竖向标尺（白芯黑边），t 为 0~1 的位置
+unsafe fn draw_marker(hdc: HDC, rc: &RECT, bw: i32, t: f64, scale: f64) {
+    let iw = (rc.right - rc.left) - 2 * bw;
+    if iw <= 1 {
+        return;
+    }
+    let outer = px(2, scale).max(2);
+    let inner = (outer - 1).max(1);
+    let pos = rc.left + bw + (t.clamp(0.0, 1.0) * (iw - 1) as f64).round() as i32;
+    let lo = rc.left + bw + outer;
+    let hi = (rc.right - bw - 1 - outer).max(lo);
+    let pos = pos.clamp(lo, hi);
+    let mk = |x0: i32, x1: i32| RECT {
+        left: x0.clamp(rc.left, rc.right),
+        top: rc.top,
+        right: x1.clamp(rc.left, rc.right),
+        bottom: rc.bottom,
+    };
+    let black = CreateSolidBrush(0x0000_0000);
+    if black != 0 {
+        let r = mk(pos - outer, pos + outer + 1);
+        FillRect(hdc, &r, black);
+        DeleteObject(black);
+    }
+    let white = CreateSolidBrush(0x00FF_FFFF);
+    if white != 0 {
+        let r = mk(pos - inner, pos + inner + 1);
+        FillRect(hdc, &r, white);
+        DeleteObject(white);
+    }
+}
+
+/// 画一条调节条：按列生成渐变位图 + 标尺 + 边框
+unsafe fn draw_bar(
+    hdc: HDC,
+    rc: RECT,
+    bw: i32,
+    scale: f64,
+    marker: Option<f64>,
+    color_at: &dyn Fn(f64) -> (u8, u8, u8),
+) {
+    let iw = (rc.right - rc.left) - 2 * bw;
+    let ih = (rc.bottom - rc.top) - 2 * bw;
+    if iw > 0 && ih > 0 {
+        let mut bmi: BITMAPINFO = std::mem::zeroed();
+        bmi.bmiHeader.biSize = std::mem::size_of_val(&bmi.bmiHeader) as u32;
+        bmi.bmiHeader.biWidth = iw;
+        bmi.bmiHeader.biHeight = -ih; // 自顶向下
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let bmp = CreateDIBSection(0, &bmi, DIB_RGB_COLORS, &mut bits, 0, 0);
+        if bmp != 0 && !bits.is_null() {
+            let data = bits as *mut u8;
+            for x in 0..iw {
+                let t = if iw > 1 { x as f64 / (iw - 1) as f64 } else { 0.0 };
+                let (r, g, b) = color_at(t);
+                for y in 0..ih {
+                    let off = ((y * iw + x) * 4) as usize;
+                    *data.add(off) = b;
+                    *data.add(off + 1) = g;
+                    *data.add(off + 2) = r;
+                    *data.add(off + 3) = 255;
+                }
+            }
+            let mem = CreateCompatibleDC(hdc);
+            if mem != 0 {
+                let old = SelectObject(mem, bmp);
+                BitBlt(hdc, rc.left + bw, rc.top + bw, iw, ih, mem, 0, 0, SRCCOPY);
+                SelectObject(mem, old);
+                DeleteDC(mem);
+            }
+            DeleteObject(bmp);
+        }
+    }
+    if let Some(t) = marker {
+        draw_marker(hdc, &rc, bw, t, scale);
+    }
+    let edge = GetSysColorBrush(COLOR_BTNSHADOW);
+    if edge != 0 {
+        FrameRect(hdc, &rc, edge);
+    }
+}
+
+/// 绘制全部 5 条调节条：亮度（黑→白）、两行颜色各自的色相条与饱和度条
+unsafe fn paint_bars(hdc: HDC) {
+    let scale = UI_SCALE.with(|c| c.get());
+    let bw = px(1, scale).max(1);
+    let (hs_n, ok_n, hs_t, ok_t, bright, ok_b) = STATE.with(|s| match s.borrow().as_ref() {
+        Some(st) => (
+            st.hsv_new,
+            st.valid_new,
+            st.hsv_task,
+            st.valid_task,
+            st.bright,
+            st.bright_valid,
+        ),
+        None => (
+            Hsv { h: 0.0, s: 1.0, v: 1.0 },
+            false,
+            Hsv { h: 0.0, s: 1.0, v: 1.0 },
+            false,
+            0,
+            false,
+        ),
+    });
+    draw_bar(
+        hdc,
+        bar_rect(BAR_BRIGHT),
+        bw,
+        scale,
+        if ok_b { Some(bright as f64 / 100.0) } else { None },
+        &|t| {
+            let c = (t * 255.0).round() as u8;
+            (c, c, c)
+        },
+    );
+    draw_bar(
+        hdc,
+        bar_rect(BAR_HUE_NEW),
+        bw,
+        scale,
+        if ok_n { Some(hs_n.h / 360.0) } else { None },
+        &|t| hsv_to_rgb(t * 360.0, 1.0, 1.0),
+    );
+    draw_bar(
+        hdc,
+        bar_rect(BAR_SAT_NEW),
+        bw,
+        scale,
+        if ok_n { Some(hs_n.s) } else { None },
+        &|t| hsv_to_rgb(hs_n.h, t, hs_n.v),
+    );
+    draw_bar(
+        hdc,
+        bar_rect(BAR_HUE_TASK),
+        bw,
+        scale,
+        if ok_t { Some(hs_t.h / 360.0) } else { None },
+        &|t| hsv_to_rgb(t * 360.0, 1.0, 1.0),
+    );
+    draw_bar(
+        hdc,
+        bar_rect(BAR_SAT_TASK),
+        bw,
+        scale,
+        if ok_t { Some(hs_t.s) } else { None },
+        &|t| hsv_to_rgb(hs_t.h, t, hs_t.v),
+    );
 }
 
 // ───────────────────────── 对外入口 ─────────────────────────
@@ -222,9 +714,14 @@ pub fn run_settings(cfg_path: PathBuf) -> Result<()> {
         // 同一进程内重复打开时类已注册，RegisterClassExW 返回 0 属正常
         RegisterClassExW(&wc);
 
+        // 按显示器 DPI 缩放整个界面；窗口尺寸按“包含标题栏和边框”反推，避免底部被裁掉
+        let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        let (scale, dpi) = dpi_scale_for(WIN_W, WIN_H, style);
+        UI_SCALE.with(|c| c.set(scale));
+
         let face = wide("Microsoft YaHei UI");
         let font = CreateFontW(
-            -13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr(),
+            -px(13, scale), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr(),
         );
 
         STATE.with(|s| {
@@ -233,24 +730,33 @@ pub fn run_settings(cfg_path: PathBuf) -> Result<()> {
                 cfg: cfg.clone(),
                 font,
                 adv: AdvFields::from_cfg(&cfg),
+                scale,
+                dpi,
+                hsv_new: Hsv { h: 0.0, s: 1.0, v: 1.0 },
+                hsv_task: Hsv { h: 0.0, s: 1.0, v: 1.0 },
+                valid_new: false,
+                valid_task: false,
+                bright: 0,
+                bright_valid: false,
+                drag_bar: 0,
             })
         });
 
-        let sw = GetSystemMetrics(SM_CXSCREEN);
-        let sh = GetSystemMetrics(SM_CYSCREEN);
-        let x = ((sw - WIN_W) / 2).max(0);
-        let y = ((sh - WIN_H) / 2).max(0);
+        let (ww, wh) = outer_size(WIN_W, WIN_H, style, scale, dpi);
+        let (wl, wt, wr, wb) = work_area();
+        let x = wl + ((wr - wl - ww) / 2).max(0);
+        let y = wt + ((wb - wt - wh) / 2).max(0);
 
         let title = wide("审核任务提醒 · 设置");
         let hwnd = CreateWindowExW(
             0,
             cls.as_ptr(),
             title.as_ptr(),
-            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+            style,
             x,
             y,
-            WIN_W,
-            WIN_H,
+            ww,
+            wh,
             0,
             0,
             hinst,
@@ -279,17 +785,32 @@ pub fn run_settings(cfg_path: PathBuf) -> Result<()> {
 /// 隐藏本进程独占的控制台窗口（双击 exe 启动时生效；从 cmd 启动时不隐藏父窗口）
 pub fn hide_console_if_owned() {
     unsafe {
-        use windows_sys::Win32::System::Console::{GetConsoleProcessList, GetConsoleWindow};
+        use windows_sys::Win32::System::Console::{
+            FreeConsole, GetConsoleProcessList, GetConsoleWindow, SetStdHandle, STD_ERROR_HANDLE,
+            STD_OUTPUT_HANDLE,
+        };
         let hwnd = GetConsoleWindow();
-        if hwnd == 0 {
-            return;
-        }
-        let mut pids = [0u32; 2];
+        let mut pids = [0u32; 4];
         let n = GetConsoleProcessList(pids.as_mut_ptr(), pids.len() as u32);
         // 仅当只有本进程附着在该控制台时才隐藏，避免把用户的 cmd / 批处理窗口一起隐藏
-        if n == 1 {
+        if n != 1 {
+            return;
+        }
+        // 经典 conhost：GetConsoleWindow 返回的就是可见窗口
+        if hwnd != 0 {
             ShowWindow(hwnd, SW_HIDE);
         }
+        // Win11 默认的 Windows Terminal（ConPTY）下，GetConsoleWindow 拿到的不是屏幕上那个
+        // 终端窗口，ShowWindow 不起作用。把 stdout/stderr 改绑到 NUL 防止后续 println! 写失败，
+        // 再释放本进程独占的控制台：conhost 窗口 / Windows Terminal 标签页会随之关闭。
+        if let Ok(null) = std::fs::OpenOptions::new().write(true).open("NUL") {
+            use std::os::windows::io::AsRawHandle;
+            let h = null.as_raw_handle() as isize;
+            SetStdHandle(STD_OUTPUT_HANDLE, h);
+            SetStdHandle(STD_ERROR_HANDLE, h);
+            std::mem::forget(null);
+        }
+        FreeConsole();
     }
 }
 
@@ -386,7 +907,17 @@ unsafe fn open_advanced(owner: HWND) {
     RegisterClassExW(&wc);
 
     let face = wide("Microsoft YaHei UI");
-    let font = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+    let (scale, dpi) = STATE
+        .with(|s| {
+            s.borrow()
+                .as_ref()
+                .map(|st| (st.scale, st.dpi))
+                .unwrap_or((1.0, 96))
+        });
+    UI_SCALE.with(|c| c.set(scale));
+    let font = CreateFontW(
+        -px(13, scale), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr(),
+    );
     ADV_STATE.with(|s| {
         *s.borrow_mut() = Some(AdvState {
             owner,
@@ -395,20 +926,21 @@ unsafe fn open_advanced(owner: HWND) {
         })
     });
 
-    let sw = GetSystemMetrics(SM_CXSCREEN);
-    let sh = GetSystemMetrics(SM_CYSCREEN);
-    let x = ((sw - ADV_W) / 2).max(0);
-    let y = ((sh - ADV_H) / 2).max(0);
+    let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    let (ww, wh) = outer_size(ADV_W, ADV_H, style, scale, dpi);
+    let (wl, wt, wr, wb) = work_area();
+    let x = wl + ((wr - wl - ww) / 2).max(0);
+    let y = wt + ((wb - wt - wh) / 2).max(0);
     let title = wide("审核任务提醒 · 高级设置");
     let hwnd = CreateWindowExW(
         0,
         cls.as_ptr(),
         title.as_ptr(),
-        WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        style,
         x,
         y,
-        ADV_W,
-        ADV_H,
+        ww,
+        wh,
         owner,
         0,
         hinst,
@@ -651,7 +1183,75 @@ unsafe extern "system" fn wndproc(
                     }
                     _ => {}
                 }
+            } else if code == EN_CHANGE {
+                // RGB 输入框边输入边同步标尺
+                match id {
+                    ID_COLOR_NEW => sync_color_from_edit(hwnd, ID_COLOR_NEW, true),
+                    ID_COLOR_TASK => sync_color_from_edit(hwnd, ID_COLOR_TASK, false),
+                    ID_BRIGHT => sync_bright_from_edit(hwnd),
+                    _ => {}
+                }
             }
+            0
+        }
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if hdc != 0 {
+                paint_bars(hdc);
+                EndPaint(hwnd, &ps);
+            }
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let x = (lparam & 0xFFFF) as u16 as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as u16 as i16 as i32;
+            if let Some(slot) = hit_bar(x, y) {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.drag_bar = slot;
+                    }
+                });
+                SetCapture(hwnd);
+                pick_bar(hwnd, slot, x);
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_MOUSEMOVE => {
+            let drag = STATE.with(|s| s.borrow().as_ref().map(|st| st.drag_bar).unwrap_or(0));
+            if drag != 0 {
+                let x = (lparam & 0xFFFF) as u16 as i16 as i32;
+                pick_bar(hwnd, drag, x);
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_LBUTTONUP => {
+            let drag = STATE.with(|s| {
+                s.borrow_mut()
+                    .as_mut()
+                    .map(|st| {
+                        let d = st.drag_bar;
+                        st.drag_bar = 0;
+                        d
+                    })
+                    .unwrap_or(0)
+            });
+            if drag != 0 {
+                let x = (lparam & 0xFFFF) as u16 as i16 as i32;
+                pick_bar(hwnd, drag, x);
+                ReleaseCapture();
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_CAPTURECHANGED => {
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    st.drag_bar = 0;
+                }
+            });
             0
         }
         WM_CLOSE => {
@@ -659,7 +1259,9 @@ unsafe extern "system" fn wndproc(
             0
         }
         WM_DESTROY => {
-            let font = STATE.with(|s| s.borrow_mut().take().map(|st| st.font).unwrap_or(0));
+            let font = STATE.with(|s| {
+                s.borrow_mut().take().map(|st| st.font).unwrap_or(0)
+            });
             if font != 0 {
                 DeleteObject(font);
             }
@@ -669,8 +1271,9 @@ unsafe extern "system" fn wndproc(
         }
         WM_CTLCOLORSTATIC => {
             let hdc: HDC = wparam as HDC;
+            let ctl = lparam as HWND;
             SetBkMode(hdc, TRANSPARENT as i32);
-            if lparam as HWND == GetDlgItem(hwnd, ID_FOOTER) {
+            if ctl == GetDlgItem(hwnd, ID_FOOTER) {
                 SetTextColor(hdc, FOOTER_COLOR);
             }
             GetSysColorBrush(COLOR_BTNFACE) as LRESULT
@@ -696,6 +1299,7 @@ unsafe fn add(
 ) -> HWND {
     let cls = wide(class);
     let txt = wide(text);
+    let (x, y, w, h) = scaled_rect(x, y, w, h);
     let hwnd = CreateWindowExW(
         0,
         cls.as_ptr(),
@@ -749,37 +1353,40 @@ unsafe fn build_controls(hwnd: HWND, hinst: HINSTANCE, font: isize) {
 
     // ── 右列：ESP32 灯带 ──
     add(hwnd, "STATIC", "ESP32 灯带（WS2812B）", LABEL_STYLE, 470, 14, 300, 20, 0, hinst, font);
-    add(hwnd, "STATIC", "灯珠数量", LABEL_STYLE, 470, 46, 100, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 42, 56, 24, ID_LED_COUNT, hinst, font);
-    add(hwnd, "STATIC", "亮度 (0-100)", LABEL_STYLE, 700, 46, 92, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 800, 42, 56, 24, ID_BRIGHT, hinst, font);
-    add(hwnd, "STATIC", "新任务灯效", LABEL_STYLE, 470, 78, 140, 20, 0, hinst, font);
-    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 74, 160, 220, ID_EFFECT_NEW, hinst, font);
-    add(hwnd, "BUTTON", "预览", BTN_STYLE, 794, 74, 70, 24, ID_PREV_NEW, hinst, font);
-    add(hwnd, "STATIC", "有任务灯效", LABEL_STYLE, 470, 110, 140, 20, 0, hinst, font);
-    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 106, 160, 220, ID_EFFECT_TASK, hinst, font);
-    add(hwnd, "BUTTON", "预览", BTN_STYLE, 794, 106, 70, 24, ID_PREV_TASK, hinst, font);
-    add(hwnd, "STATIC", "新任务颜色 R,G,B", LABEL_STYLE, 470, 142, 150, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 138, 140, 24, ID_COLOR_NEW, hinst, font);
-    add(hwnd, "STATIC", "有任务颜色 R,G,B", LABEL_STYLE, 470, 174, 150, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 170, 140, 24, ID_COLOR_TASK, hinst, font);
-    add(hwnd, "STATIC", "帧间隔（毫秒）", LABEL_STYLE, 470, 206, 150, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 202, 70, 24, ID_SPEED, hinst, font);
-    add(hwnd, "STATIC", "串口", LABEL_STYLE, 470, 238, 150, 20, 0, hinst, font);
-    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 234, 150, 240, ID_SERIAL_PORT, hinst, font);
-    add(hwnd, "STATIC", "波特率", LABEL_STYLE, 470, 270, 150, 20, 0, hinst, font);
-    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 266, 150, 240, ID_BAUD, hinst, font);
+    add(hwnd, "STATIC", "灯珠数量", LABEL_STYLE, 470, 42, 84, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 558, 38, 48, 24, ID_LED_COUNT, hinst, font);
+    add(hwnd, "STATIC", "亮度", LABEL_STYLE, 620, 42, 40, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 664, 38, 44, 24, ID_BRIGHT, hinst, font);
+    // 亮度条 (BAR_X, BAR_Y_BRIGHT, BAR_W, BAR_H) 及以下各色条均由窗口自绘（见 paint_bars）
+    add(hwnd, "STATIC", "新任务灯效", LABEL_STYLE, 470, 72, 140, 20, 0, hinst, font);
+    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 68, 160, 220, ID_EFFECT_NEW, hinst, font);
+    add(hwnd, "BUTTON", "预览", BTN_STYLE, 794, 68, 70, 24, ID_PREV_NEW, hinst, font);
+    add(hwnd, "STATIC", "有任务灯效", LABEL_STYLE, 470, 102, 140, 20, 0, hinst, font);
+    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 98, 160, 220, ID_EFFECT_TASK, hinst, font);
+    add(hwnd, "BUTTON", "预览", BTN_STYLE, 794, 98, 70, 24, ID_PREV_TASK, hinst, font);
+    add(hwnd, "STATIC", "新任务颜色 R,G,B", LABEL_STYLE, 470, 132, 150, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 128, COLOR_EDIT_W, 24, ID_COLOR_NEW, hinst, font);
+    add(hwnd, "STATIC", "新任务饱和度", LABEL_STYLE, 470, 162, 150, 20, 0, hinst, font);
+    add(hwnd, "STATIC", "有任务颜色 R,G,B", LABEL_STYLE, 470, 192, 150, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 188, COLOR_EDIT_W, 24, ID_COLOR_TASK, hinst, font);
+    add(hwnd, "STATIC", "有任务饱和度", LABEL_STYLE, 470, 222, 150, 20, 0, hinst, font);
+    add(hwnd, "STATIC", "帧间隔（毫秒）", LABEL_STYLE, 470, 252, 150, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 248, 70, 24, ID_SPEED, hinst, font);
+    add(hwnd, "STATIC", "串口", LABEL_STYLE, 470, 282, 150, 20, 0, hinst, font);
+    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 278, 150, 240, ID_SERIAL_PORT, hinst, font);
+    add(hwnd, "STATIC", "波特率", LABEL_STYLE, 470, 312, 150, 20, 0, hinst, font);
+    add(hwnd, "COMBOBOX", "", COMBO_STYLE, 626, 308, 150, 240, ID_BAUD, hinst, font);
 
     // ── 右列：声音与通知 ──
-    add(hwnd, "STATIC", "声音与通知", LABEL_STYLE, 470, 310, 300, 20, 0, hinst, font);
-    add(hwnd, "STATIC", "音频文件", LABEL_STYLE, 470, 342, 150, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 338, 216, 24, ID_SOUND_FILE, hinst, font);
-    add(hwnd, "BUTTON", "选择…", BTN_STYLE, 848, 338, 58, 24, ID_BROWSE_SOUND, hinst, font);
-    add(hwnd, "STATIC", "留空用内置提示音，支持 wav / mp3", LABEL_STYLE, 626, 366, 290, 20, 0, hinst, font);
-    add(hwnd, "STATIC", "音量（0~1）", LABEL_STYLE, 470, 400, 150, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 396, 80, 24, ID_VOLUME, hinst, font);
-    add(hwnd, "STATIC", "通知标题", LABEL_STYLE, 470, 432, 150, 20, 0, hinst, font);
-    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 428, 280, 24, ID_NOTIF_TITLE, hinst, font);
+    add(hwnd, "STATIC", "声音与通知", LABEL_STYLE, 470, 346, 300, 20, 0, hinst, font);
+    add(hwnd, "STATIC", "音频文件", LABEL_STYLE, 470, 378, 150, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 374, 216, 24, ID_SOUND_FILE, hinst, font);
+    add(hwnd, "BUTTON", "选择…", BTN_STYLE, 848, 374, 58, 24, ID_BROWSE_SOUND, hinst, font);
+    add(hwnd, "STATIC", "留空用内置提示音，支持 wav / mp3", LABEL_STYLE, 626, 400, 290, 20, 0, hinst, font);
+    add(hwnd, "STATIC", "音量（0~1）", LABEL_STYLE, 470, 428, 150, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 424, 80, 24, ID_VOLUME, hinst, font);
+    add(hwnd, "STATIC", "通知标题", LABEL_STYLE, 470, 458, 150, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 626, 454, 280, 24, ID_NOTIF_TITLE, hinst, font);
 
     // ── 底部：状态与操作按钮 ──
     add(hwnd, "STATIC", STATUS_HINT, LABEL_STYLE, 24, 505, 640, 20, ID_STATUS, hinst, font);
@@ -1123,6 +1730,9 @@ unsafe fn fill_controls(hwnd: HWND, c: &Config) {
     set_combo(hwnd, ID_EFFECT_TASK, &c.led.effect_task);
     set_text(hwnd, ID_COLOR_NEW, &c.led.new_color);
     set_text(hwnd, ID_COLOR_TASK, &c.led.task_color);
+    sync_color_from_edit(hwnd, ID_COLOR_NEW, true);
+    sync_color_from_edit(hwnd, ID_COLOR_TASK, false);
+    sync_bright_from_edit(hwnd);
     set_text(hwnd, ID_SPEED, &c.led.step_delay_ms.to_string());
     select_port(hwnd, &c.serial.port);
     select_baud(hwnd, c.serial.baud_rate);

@@ -334,6 +334,12 @@ async fn run_once(
         .await
         .context("刷新或提取任务失败")?;
 
+    // 浏览器错误页（网页打不开）：本轮不判定任务、不触发提醒，也不清空当前灯带/托盘状态
+    if value.get("neterr").and_then(|x| x.as_bool()).unwrap_or(false) {
+        println!("[监测] 页面暂无法访问（浏览器错误页），本轮不计任务、不触发提醒");
+        return Ok(());
+    }
+
     let snap = parse_snapshot(&value)?;
     println!("[监测] 当前任务数: {}", snap.count);
 

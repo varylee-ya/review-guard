@@ -95,7 +95,7 @@ effect_new = "rainbow"
 # 有任务待处理（非新增时刻）的灯效；无任务时一律全黑
 effect_task = "breath"
 # 有任务颜色 / 新任务颜色，格式 "R,G,B"（0-255）
-task_color = "255,60,60"
+task_color = "255,0,0"
 new_color = "255,160,0"
 # 动画帧间隔（毫秒），20~300 较合适，越小越快
 step_delay_ms = 60

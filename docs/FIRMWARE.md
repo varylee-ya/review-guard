@@ -51,7 +51,7 @@ ampy --port COM3 put esp32/config.py config.py
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `LED_PIN` | 4 | WS2812B 数据脚（按实际接线修改） |
-| `LED_COUNT` | 60 | 灯珠数量（1 米 60 颗；PC 端 CFG 可动态调整） |
+| `LED_COUNT` | 12 | 灯珠数量（默认 12，按实物可在 `config.py` 修改；PC 端 CFG 也可动态调整） |
 | `SPEED_MS` | 60 | 动画帧间隔（毫秒） |
 | `BRIGHTNESS` | 70 | 亮度 0-100 |
 | `BAUD` | 115200 | 串口波特率 |
@@ -116,7 +116,7 @@ ampy --port COM3 put esp32/config.py config.py
 
 ```
 PING                  -> 返回 OK:PONG
-CFG:12:60:70:255,60,60:255,160,0
+CFG:12:60:70:255,0,0:255,160,0
 TASK:3:breath         -> 红色呼吸
 NEW:2:rainbow         -> 彩虹流动
 TEST:comet            -> 预览流星 4 秒后恢复

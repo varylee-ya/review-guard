@@ -318,7 +318,7 @@ impl Default for LedConfig {
             count: 12,
             effect_new: "rainbow".to_string(),
             effect_task: "breath".to_string(),
-            task_color: "255,60,60".to_string(),
+            task_color: "255,0,0".to_string(),
             new_color: "255,160,0".to_string(),
             step_delay_ms: 60,
             brightness: 70,
