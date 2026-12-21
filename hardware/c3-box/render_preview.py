@@ -131,27 +131,27 @@ def make_preview():
     d = ImageDraw.Draw(canvas)
     d.text((34, 16), "ESP32-C3 SuperMini 小盒 · 底座 + 卡口上盖  ·  PETG 打印  ·  单位 mm", font=font(28), fill=(45, 65, 85))
 
-    # 左上：总装（-Y 出线端 + +X 卡臂侧）
+    # 左上：总装（-Y 出线端 + +X 侧）
     asm = np.concatenate([base, lid_asm])
     im = render(asm, (W, H), view_dir=(1.0, -1.15, 0.8), zoom=1.15)
     canvas.paste(im, (0, 62 + H * 0))
-    d.text((28, 80), "① 总装（-Y 出线孔，+X 侧卡臂；USB 开口在背面 +Y）", font=font(22), fill=(72, 90, 108))
+    d.text((28, 80), "① 总装：上盖=底座同轮廓 21.8×26.0，俯视重合（-Y 出线孔）", font=font(22), fill=(72, 90, 108))
 
     # 右上：底座（无盖）俯视斜看
     im2 = render(base, (W, H), view_dir=(0.85, -1.0, 1.25), zoom=1.16)
     canvas.paste(im2, (W, 62))
-    d.text((W + 28, 80), "② 底座：内腔、中央支撑台、两侧卡台、USB-C 开口、-Y 出线半圆缺口", font=font(22), fill=(72, 90, 108))
+    d.text((W + 28, 80), "② 底座：内壁卡槽、Ø2 解锁孔、USB-C 开口、-Y 出线缺口", font=font(22), fill=(72, 90, 108))
 
-    # 左下：上盖底面（看定位圈、卡臂卡钩、压紧块）
+    # 左下：上盖底面（看定位圈、内卡臂卡钩、压紧块）
     im3 = render(lid_asm, (W, H), view_dir=(0.8, -1.0, -0.85), zoom=1.15,
                  up=(0.0, 0.0, -1.0), margin=(130, 140))
     canvas.paste(im3, (0, 62 + H))
-    d.text((28, 62 + H + 18), "③ 上盖底面：内定位圈（-Y 处让位缺口）+ 两根卡臂（端部卡钩）+ 两处板顶压紧块", font=font(22), fill=(72, 90, 108))
+    d.text((28, 62 + H + 18), "③ 上盖底面：定位圈（卡臂让位槽）+ 2 个内卡臂卡钩 + 2 处压紧块", font=font(22), fill=(72, 90, 108))
 
     # 右下：爆炸图
     im4 = render(exploded, (W, H), view_dir=(1.0, 1.15, 0.8), zoom=1.0, margin=(140, 170))
     canvas.paste(im4, (W, 62 + H))
-    d.text((W + 28, 62 + H + 18), "④ 爆炸图：上盖下压，卡臂滑过 45° 卡台后回弹扣紧", font=font(22), fill=(72, 90, 108))
+    d.text((W + 28, 62 + H + 18), "④ 爆炸图：上盖下压，内卡臂卡钩沿内壁滑入卡槽后回弹扣紧", font=font(22), fill=(72, 90, 108))
 
     out = HERE / "preview_views.png"
     canvas.save(out)
@@ -228,16 +228,18 @@ def make_dims():
     rectP(-G.CABLE_R, -0.5, G.CABLE_R, G.T,
           fill=(180, 210, 230), outline=col_usb, width=2)
     for s2 in (1, -1):
-        xa, xb = sorted((s2 * G.WO, s2 * (G.WO + G.CATCH_P)))
+        # 内壁卡槽（向壁内凹，不凸入内腔）
+        xa, xb = sorted((s2 * (G.IX / 2), s2 * (G.IX / 2 + G.POCKET_D)))
         rectP(xa, G.CATCH_Y - G.CATCH_W / 2, xb, G.CATCH_Y + G.CATCH_W / 2,
-              fill=(120, 160, 195), outline=col_line)
-        xa, xb = sorted((s2 * G.AI, s2 * G.AO))
+              fill=(150, 185, 215), outline=col_line)
+        # 上盖内卡臂 + 卡钩（位于内腔侧，俯视投影到卡槽内缘）
+        xa, xb = sorted((s2 * G.TAB_IN, s2 * G.TAB_OUT))
         rectP(xa, G.CATCH_Y - G.ARM_W / 2, xb, G.CATCH_Y + G.ARM_W / 2,
               outline=(40, 90, 130), width=2)
-    # 上盖与压紧块虚线框
-    dashed_rect([P(-G.LID_W / 2, (G.OY + G.LID_L) / 2), P(G.LID_W / 2, (G.OY + G.LID_L) / 2),
-                 P(G.LID_W / 2, (G.OY - G.LID_L) / 2), P(-G.LID_W / 2, (G.OY - G.LID_L) / 2)],
-                (50, 100, 145))
+        xa, xb = sorted((s2 * G.TAB_OUT, s2 * G.HOOK_X))
+        rectP(xa, G.CATCH_Y - G.CATCH_W / 2, xb, G.CATCH_Y + G.CATCH_W / 2,
+              outline=(40, 90, 130), width=1)
+    # 上盖与底座同轮廓，俯视完全重合：不再画外扩虚线框
     for s2 in (1, -1):
         dashed_rect([P(s2 * G.PAD_X - G.PAD_W / 2, G.PAD_Y + G.PAD_L / 2),
                      P(s2 * G.PAD_X + G.PAD_W / 2, G.PAD_Y + G.PAD_L / 2),
@@ -246,21 +248,21 @@ def make_dims():
                     (200, 110, 40), dash=4, gap=3)
     # 板内文字
     d.text((170, 208), "USB-C 开口 9.12×3.44", font=f_tiny, fill=(30, 95, 140))
-    d.text((ox + 64, 652), "Ø5.4 出线孔（-Y 端）", font=f_tiny, fill=(30, 95, 140))
+    d.text((ox + 62, 658), "Ø5.4 出线孔", font=f_tiny, fill=(30, 95, 140))
     d.text((ox - 86, 380), "ESP32-C3 SuperMini", font=f_tiny, fill=(170, 100, 30))
     d.text((ox - 48, 404), "18.1 × 22.5", font=f_tiny, fill=(170, 100, 30))
     d.text((ox - 44, 520), "中央支撑台 12×12", font=f_tiny, fill=(120, 145, 165))
-    d.text((128, 656), "压紧块（2 处）", font=f_tiny, fill=(190, 100, 35))
+    d.text((448, 470), "内壁卡槽", font=f_tiny, fill=(30, 95, 140))
+    d.text((186, 500), "内卡臂(上盖)", font=f_tiny, fill=(40, 90, 130))
 
-    dim_h(P(-G.OX / 2, 0)[0], P(G.OX / 2, 0)[0], 716, "21.8（底座外宽）")
-    dim_h(P(-G.LID_W / 2, 0)[0], P(G.LID_W / 2, 0)[0], 752, "25.8（上盖外宽）", col=(45, 95, 140))
-    xr = P(G.LID_W / 2 + 1.1, 0)[0]
+    dim_h(P(-G.OX / 2, 0)[0], P(G.OX / 2, 0)[0], 716, "21.8（底座 = 上盖，俯视同轮廓）")
+    xr = P(G.WO + 1.1, 0)[0]
     dim_v(P(0, 0)[1], P(0, G.OY)[1], xr, "26.0", dx=6)
-    xr2 = P(G.LID_W / 2 + 2.9, 0)[0]
+    xr2 = P(G.WO + 2.9, 0)[0]
     dim_v(P(0, G.T)[1], P(0, G.T + G.IY)[1], xr2, "")
     d.text((xr2 + 6, 520), "内腔 22.8", font=f_tiny, fill=col_dim)
-    d.text((40, 800), "橙框：电路板；虚线蓝框：上盖；橙虚线：板顶压紧块；蓝灰凸块：两侧卡台（外侧为卡臂）；", font=f_tiny, fill=(90, 105, 120))
-    d.text((40, 826), f"焊线从 -Y 端壁正中的 Ø5.4 出线孔穿出（底座半圆 + 上盖半圆，分模面 z={G.H0:.1f} 对合）；内腔净高 {G.H0 - G.FLOOR:.1f}。", font=f_tiny, fill=(90, 105, 120))
+    d.text((40, 800), "橙框：电路板；橙虚线：板顶压紧块；浅蓝：±X 内壁卡槽（深 0.45）；深蓝框：上盖内卡臂（2 处）", font=f_tiny, fill=(90, 105, 120))
+    d.text((40, 826), f"焊线从 -Y 端壁正中的 Ø5.4 出线孔穿出（底座半圆 + 上盖半圆，分模面 z={G.H0:.1f} 对合）；侧壁 Ø{G.RELEASE_D:.0f} 孔可顶开卡臂", font=f_tiny, fill=(90, 105, 120))
 
     # ================= 正视图（USB 端 +Y 壁） =================
     fx, fz = 1070, 420
@@ -273,9 +275,9 @@ def make_dims():
         d.rectangle([a[0], a[1], b[0], b[1]], **kw)
 
     d.text((830, 48), "正视图（USB 端 +Y 壁）", font=f_mid, fill=(45, 65, 85))
-    d.text((852, 142), f"上盖 25.8 × 27.0 × {G.LID_T:.1f}", font=f_tiny, fill=(50, 90, 125))
+    d.text((852, 142), f"上盖 21.8 × 26.0 × {G.LID_T:.1f}（与底座同轮廓，齐平无外凸）", font=f_tiny, fill=(50, 90, 125))
     rectF(-G.OX / 2, 0, G.OX / 2, G.H0, fill=(222, 231, 238), outline=col_line, width=3)
-    rectF(-G.LID_W / 2, G.H0, G.LID_W / 2, G.H0 + G.LID_T, fill=(206, 220, 232), outline=(50, 100, 145), width=2)
+    rectF(-G.WO, G.H0, G.WO, G.H0 + G.LID_T, fill=(206, 220, 232), outline=(50, 100, 145), width=2)
     rectF(-G.BW / 2, G.PCB_Z0, G.BW / 2, G.PCB_TOP, fill=(246, 224, 190), outline=col_board, width=2)
     rectF(-4.47, G.PCB_TOP, 4.47, G.PCB_TOP + 3.26, outline=col_usb, width=2)
     a = F(-G.USB_OPEN_W / 2, G.USB_ZC + G.USB_OPEN_H / 2)
@@ -287,11 +289,11 @@ def make_dims():
         dashed_line(F(xd, G.FLOOR), F(xd, G.H0), (140, 160, 175), dash=6, gap=4, width=1)
 
     dim_h(F(-G.OX / 2, 0)[0], F(G.OX / 2, 0)[0], F(0, -1.5)[1], "21.8")
-    dim_v(F(0, 0)[1], F(0, G.H0 + G.LID_T)[1], F(G.LID_W / 2 + 1.2, 0)[0], f"总高 {G.TOTAL_H:.1f}", dx=6)
+    dim_v(F(0, 0)[1], F(0, G.H0 + G.LID_T)[1], F(G.WO + 1.2, 0)[0], f"总高 {G.TOTAL_H:.1f}", dx=6)
     dim_h(F(-G.USB_OPEN_W / 2, 0)[0], F(G.USB_OPEN_W / 2, 0)[0],
           F(0, G.USB_ZC + G.USB_OPEN_H / 2 + 1.35)[1], "开口宽 9.12", dy=-23, col=(35, 95, 140))
     dim_v(F(0, G.USB_ZC - G.USB_OPEN_H / 2)[1], F(0, G.USB_ZC + G.USB_OPEN_H / 2)[1],
-          F(-G.LID_W / 2 - 1.2, 0)[0], "3.44（高）", dx=-92, col=(35, 95, 140))
+          F(-G.WO - 1.2, 0)[0], "3.44（高）", dx=-92, col=(35, 95, 140))
     d.text((902, 366), "USB 壳 8.94×3.26（突出板边 1.35，口中心 z=5.83）", font=f_tiny, fill=(35, 95, 140))
     d.text((830, 468), "内腔宽 18.6 / 板宽 18.1（单边间隙 0.25）；板底 z=3.2、板顶 z=4.2", font=f_tiny, fill=(110, 125, 140))
 
@@ -307,23 +309,23 @@ def make_dims():
 
     d.text((830, 512), "出线端视图（-Y 端壁，USB 口对面）", font=f_mid, fill=(45, 65, 85))
     rectE(-G.WO, 0, G.WO, G.H0, fill=(222, 231, 238), outline=col_line, width=3)
-    rectE(-G.LID_W / 2, G.H0, G.LID_W / 2, G.H0 + G.LID_T,
+    rectE(-G.WO, G.H0, G.WO, G.H0 + G.LID_T,
           fill=(206, 220, 232), outline=(50, 100, 145), width=2)
     # 出线孔：整圆示意（下半圆属底座、上半圆属上盖），分模面处虚线
     c = E(0.0, G.H0)
     r = G.CABLE_R * S
     d.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r],
               fill=(180, 210, 230), outline=(30, 95, 140), width=3)
-    dashed_line(E(-G.LID_W / 2, G.H0), E(G.LID_W / 2, G.H0), (70, 95, 120), dash=8, gap=5, width=2)
-    d.text((c[0] + r + 8, c[1] + 4), "分模面 z=11.0", font=f_tiny, fill=(70, 95, 120))
+    dashed_line(E(-G.WO, G.H0), E(G.WO, G.H0), (70, 95, 120), dash=8, gap=5, width=2)
+    d.text((c[0] + r + 8, c[1] + 4), f"分模面 z={G.H0:.1f}", font=f_tiny, fill=(70, 95, 120))
 
-    dim_h(E(-G.LID_W / 2, 0)[0], E(G.LID_W / 2, 0)[0], E(0, G.H0 + G.LID_T)[1] - 26, "25.8（上盖外宽）", col=(45, 95, 140))
-    dim_v(E(0, 0)[1], E(0, G.H0 + G.LID_T)[1], E(G.LID_W / 2 + 1.2, 0)[0], f"总高 {G.TOTAL_H:.1f}", dx=6)
+    dim_h(E(-G.WO, 0)[0], E(G.WO, 0)[0], E(0, G.H0 + G.LID_T)[1] - 26, "21.8（上盖 = 底座，同轮廓齐平）", col=(45, 95, 140))
+    dim_v(E(0, 0)[1], E(0, G.H0 + G.LID_T)[1], E(G.WO + 1.2, 0)[0], f"总高 {G.TOTAL_H:.1f}", dx=6)
     dim_v(E(0, G.H0 - G.CABLE_R)[1], E(0, G.H0 + G.CABLE_R)[1],
-          E(-G.LID_W / 2 - 1.2, 0)[0], "Ø5.4", dx=-54, col=(35, 95, 140))
+          E(-G.WO - 1.2, 0)[0], "Ø5.4", dx=-54, col=(35, 95, 140))
     d.text((872, 962), "Ø5.4 出线孔 = 底座下半圆 + 上盖上半圆（R2.7，圆心在分模面 z=11.0）", font=f_tiny, fill=(35, 95, 140))
-    d.text((872, 992), f"孔顶到盖顶留 {G.TOTAL_H - G.H0 - G.CABLE_R:.1f} 顶皮；底座宽 21.8，上盖宽 25.8（两侧各出 2.0）", font=f_tiny, fill=(90, 105, 120))
-    d.text((872, 1022), "内腔宽 18.6 / 板宽 18.1（单边 0.25）；板底 z=3.2、板顶 z=4.2", font=f_tiny, fill=(90, 105, 120))
+    d.text((872, 992), f"上盖与底座同轮廓 21.8×26.0，四周齐平无外凸；孔顶到盖顶留 {G.TOTAL_H - G.H0 - G.CABLE_R:.1f} 顶皮", font=f_tiny, fill=(90, 105, 120))
+    d.text((872, 1022), f"内卡口：内壁凹槽深 {G.POCKET_D:.2f}、高 {G.POCKET_H:.1f}；卡臂厚 {G.ARM_T:.1f}、搭接 {G.HOOK_OVERLAP:.2f}；侧壁 Ø{G.RELEASE_D:.0f} 解锁孔", font=f_tiny, fill=(90, 105, 120))
 
     out = HERE / "preview_dims.png"
     canvas.save(out)

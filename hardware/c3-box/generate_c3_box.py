@@ -46,23 +46,27 @@ CABLE_DIA = 5.40
 EXIT_Y0 = -1.0        # 出线半圆切刀沿 Y 的起止（贯穿 -Y 端壁与上盖该处定位圈即可）
 EXIT_Y1 = 3.40
 
-# 卡口（两根外置悬臂卡扣，分别位于左右两侧壁外侧正中）
-CATCH_Y = None       # None = 自动取 Y 方向中点
-CATCH_W = 5.00       # 卡扣宽度（沿 Y）
-CATCH_P = 0.45       # 卡台凸出外壁量 / 卡钩搭接量
-CATCH_GAP = 0.10     # 盒外壁到卡臂内侧的间隙
-CATCH_ABOVE_PCB = 1.30  # 卡台锁紧面（下沿）高出板顶
-CATCH_TIP_H = 0.25   # 卡台外端竖直段高度
-ARM_T = 1.00         # 卡臂厚度
-ARM_W = CATCH_W      # 卡臂宽度
+# 内卡口：盒内壁上的锁定凹槽 + 上盖内侧的弹性卡扣（全部藏在内腔里，上盖与底座同轮廓、无外凸）
+CATCH_Y = None          # None = 自动取 Y 方向中点
+CATCH_W = 5.00          # 卡扣宽度（沿 Y）
+POCKET_D = 0.45         # 内壁凹槽深度（向壁内凹，不占内腔净宽）
+POCKET_ABOVE_PCB = 1.90 # 凹槽顶面（锁紧面）高出板顶
+POCKET_H = 1.00         # 凹槽高度
+HOOK_PLAY = 0.03        # 扣合后卡钩与锁紧面的竖直间隙（越小越“扣严”）
+HOOK_OVERLAP = 0.30     # 卡钩顶面搭在锁紧面上的宽度（搭接量）
+HOOK_TIP_H = 0.25       # 卡钩外端竖直段高度
+HOOK_RAMP_DEG = 20.0    # 卡钩顶面释放斜面（相对水平；平拉可退扣，角度越小越牢）
+TAB_GAP = 0.15          # 卡臂外侧面到内壁的间隙
+ARM_T = 0.90            # 卡臂厚度
+ARM_W = CATCH_W         # 卡臂宽度
+SLOT_GAP = 0.50         # 定位圈在卡臂两侧的让位槽宽（让卡臂能独立弹性变形）
+RELEASE_D = 2.00        # 侧壁解锁小孔直径（细针伸入顶开卡扣即可开盖）
 
-# 上盖
+# 上盖（盖板外轮廓 = 底座外轮廓 OX × OY，俯视完全重合）
 LID_T = 3.40          # 盖板厚：容纳出线孔上半圆 R2.7 后，孔顶到盖顶留 0.7 顶皮
-LID_W = 25.80        # 盖板宽（X），两侧各罩住卡臂并留 0.45 边
-LID_L = 27.00        # 盖板长（Y），前后各出 0.50
-RING_GAP = 0.15      # 内定位圈与内腔单侧间隙
-RING_T = 1.20        # 内定位圈壁厚
-RING_D = 1.30        # 内定位圈伸入深度
+RING_GAP = 0.15       # 内定位圈与内腔单侧间隙
+RING_T = 1.20         # 内定位圈壁厚
+RING_D = 1.30         # 内定位圈伸入深度
 
 # 板顶压紧块（压在 PCB 顶面靠天线端两侧空位）
 PAD_X = 5.60
@@ -84,7 +88,7 @@ PCB_Z0 = FLOOR + PED_H        # 板底面高度（由支撑台决定）
 PCB_TOP = PCB_Z0 + PCB_T      # 板顶面高度
 # 以下两项都相对板顶取值，改 PCB_T 后其余结构自动跟随，无需手调
 H0 = PCB_TOP + 6.80           # 底座上沿高度（内腔留足 5mm 线缆在板上方通过；同时是出线孔圆心高度）
-CATCH_Z = PCB_TOP + CATCH_ABOVE_PCB
+LOCK_Z = PCB_TOP + POCKET_ABOVE_PCB   # 凹槽顶面 = 卡钩锁紧面
 USB_ZC = PCB_TOP + USB_Z_ABOVE_PCB
 BOARD_Y0 = T + GAP_ANT
 BOARD_Y1 = BOARD_Y0 + BL
@@ -93,13 +97,30 @@ CATCH_Y = OY / 2.0 if CATCH_Y is None else CATCH_Y
 CABLE_R = CABLE_DIA / 2.0
 LID_Z0 = H0
 TOTAL_H = H0 + LID_T
+LID_W = OX                     # 上盖与底座同轮廓（仅为兼容旧脚本保留变量）
+LID_L = OY
 if LID_T < CABLE_R + 0.6:
     raise SystemExit(f"LID_T={LID_T} 太小：需 > 出线半圆半径 {CABLE_R} + 0.6 顶皮")
 
-AI = WO + CATCH_P + CATCH_GAP   # 卡臂内侧面 |x|
-AO = AI + ARM_T                 # 卡臂外侧面 |x|
-HOOK_PROJ = CATCH_P + CATCH_GAP - 0.04  # 卡钩向内伸出量（尖端距外壁 0.04）
-HOOK_TIP = WO + 0.04
+# 内卡口派生尺寸
+POCKET_Z0 = LOCK_Z - POCKET_H
+TAB_OUT = IX / 2.0 - TAB_GAP          # 卡臂外侧面 |x|
+TAB_IN = TAB_OUT - ARM_T              # 卡臂内侧面 |x|
+HOOK_X = IX / 2.0 + HOOK_OVERLAP      # 卡钩尖端 |x|（伸进内壁凹槽内）
+HOOK_PROJ = HOOK_X - TAB_OUT          # 卡钩自卡臂外侧面的伸出量
+HOOK_Z_EDGE = LOCK_Z - HOOK_PLAY      # 卡钩顶面在凹槽口（内壁面 x=IX/2）处的高度
+HOOK_TAN = math.tan(math.radians(HOOK_RAMP_DEG))
+HOOK_Z_IN = HOOK_Z_EDGE + (IX / 2.0 - TAB_OUT) * HOOK_TAN     # 卡钩顶面在卡臂外侧处的高度
+HOOK_Z_TIP = HOOK_Z_EDGE - (HOOK_X - IX / 2.0) * HOOK_TAN     # 卡钩尖端顶面高度
+HOOK_BOT = HOOK_Z_TIP - HOOK_TIP_H - HOOK_PROJ                 # 卡钩下沿（45° 导入斜面下端）
+if HOOK_BOT <= POCKET_Z0 + 0.05:
+    raise SystemExit(f"卡钩下沿 {HOOK_BOT:.2f} 低于凹槽底 {POCKET_Z0:.2f}，请增大 POCKET_H 或减小卡钩尺寸")
+if HOOK_BOT <= PCB_TOP + 0.50:
+    raise SystemExit(f"卡钩下沿 {HOOK_BOT:.2f} 离板顶太近（板顶 {PCB_TOP:.2f}），请抬高 POCKET_ABOVE_PCB")
+if IX / 2.0 + POCKET_D < HOOK_X + 0.10:
+    raise SystemExit("凹槽深度不足：需 POCKET_D ≥ 搭接量 + 0.10")
+if HOOK_Z_IN - HOOK_Z_EDGE >= 0.25:
+    raise SystemExit("卡钩顶面高于凹槽顶过多，可能干涉内壁")
 
 
 # ---------------- 几何辅助 ----------------
@@ -161,28 +182,28 @@ def build_base():
               FLOOR, FLOOR + PED_H)
     solid = solid + ped
 
-    # 左右卡台（45° 导入斜面 + 竖直锁紧面 + 水平承托面）
-    z1 = CATCH_Z + CATCH_TIP_H
-    z2 = z1 + CATCH_P  # 45° 斜面上端
+    # 内壁锁紧凹槽（左右内壁各一个，不凸入内腔，不影响电路板放入）
     y0, y1 = CATCH_Y - CATCH_W / 2.0, CATCH_Y + CATCH_W / 2.0
     for s in (1, -1):
-        poly = [
-            (s * (WO - 0.20), CATCH_Z),
-            (s * (WO + CATCH_P), CATCH_Z),
-            (s * (WO + CATCH_P), z1),
-            (s * WO, z2),
-            (s * (WO - 0.20), z2),
-        ]
-        solid = solid + prism_xz(poly, y0, y1)
+        if s > 0:
+            px0, px1 = IX / 2.0 - 0.20, IX / 2.0 + POCKET_D
+        else:
+            px0, px1 = -(IX / 2.0 + POCKET_D), -(IX / 2.0 - 0.20)
+        solid = solid - box(px0, px1, y0, y1, POCKET_Z0, LOCK_Z)
+        # 解锁孔：侧壁外表面 → 凹槽，细针伸入顶开卡扣
+        hz = (HOOK_BOT + HOOK_Z_EDGE) / 2.0
+        if s > 0:
+            hx0, hx1 = IX / 2.0 + POCKET_D - 0.25, WO + 0.5
+        else:
+            hx0, hx1 = -(WO + 0.5), -(IX / 2.0 + POCKET_D - 0.25)
+        solid = solid - cylinder_x(RELEASE_D / 2.0, hx0, hx1, CATCH_Y, hz)
     return solid
 
 
 # ---------------- 上盖 ----------------
 def build_lid_assembled():
-    # 盖板
-    ly0 = (OY - LID_L) / 2.0
-    ly1 = (OY + LID_L) / 2.0
-    plate = box(-LID_W / 2.0, LID_W / 2.0, ly0, ly1, H0, H0 + LID_T)
+    # 盖板：与底座外轮廓完全一致（OX × OY），无任何外凸
+    plate = box(-WO, WO, 0.0, OY, H0, H0 + LID_T)
 
     # 内定位圈（伸入内腔定位，四边 0.15 间隙）
     rox, roy = IX - 2 * RING_GAP, IY - 2 * RING_GAP
@@ -192,27 +213,31 @@ def build_lid_assembled():
                      OY / 2.0 - (roy / 2.0 - RING_T), OY / 2.0 + (roy / 2.0 - RING_T),
                      H0 - RING_D - 0.5, H0 + EPS + 0.5)
     ring = ring_outer - ring_inner
-    solid = plate + ring
 
-    # 两根卡臂 + 卡钩（与卡台锁紧面对应）
+    # 两根内卡臂（从盖板向下伸入内腔）+ 卡钩；卡臂两侧在定位圈上开让位槽，使卡臂可独立弹性变形
     y0, y1 = CATCH_Y - ARM_W / 2.0, CATCH_Y + ARM_W / 2.0
     for s in (1, -1):
-        # 卡臂主体：从卡钩斜面下端一直到盖板内 0.1
-        arm_z0 = (CATCH_Z - 0.45) - HOOK_PROJ  # 卡钩斜面下端
         if s > 0:
-            arm = box(AI, AO, y0, y1, arm_z0, H0 + 0.10)
+            sx0, sx1 = TAB_IN - 0.35, TAB_OUT + 0.35
         else:
-            arm = box(-AO, -AI, y0, y1, arm_z0, H0 + 0.10)
-        solid = solid + arm
-        # 卡钩：竖直内侧面 + 底面 45° 导入斜面
-        hook_x0 = s * HOOK_TIP
-        hook_x1 = s * (AI + 0.05)
+            sx0, sx1 = -(TAB_OUT + 0.35), -(TAB_IN - 0.35)
+        slot = box(sx0, sx1, y0 - SLOT_GAP, y1 + SLOT_GAP, H0 - RING_D - 0.30, H0 - 0.01)
+        ring = ring - slot
+    solid = plate + ring
+    for s in (1, -1):
+        if s > 0:
+            tab = box(TAB_IN, TAB_OUT, y0, y1, HOOK_BOT, H0 + 0.10)
+        else:
+            tab = box(-TAB_OUT, -TAB_IN, y0, y1, HOOK_BOT, H0 + 0.10)
+        solid = solid + tab
+        # 卡钩：缓坡锁紧顶面（约 12° 释放斜面）+ 外端竖直段 + 45° 导入斜面
+        xa = TAB_IN + 0.20
         hook_poly = [
-            (hook_x0, CATCH_Z - 0.45),      # 尖端竖直段下沿
-            (hook_x0, CATCH_Z),             # 尖端上沿（锁紧面）
-            (hook_x1, CATCH_Z),             # 与卡臂内侧重叠 0.05
-            (hook_x1, arm_z0),
-            (s * AI, arm_z0),               # 45° 斜面下端
+            (s * xa, HOOK_Z_IN),
+            (s * HOOK_X, HOOK_Z_TIP),
+            (s * HOOK_X, HOOK_Z_TIP - HOOK_TIP_H),
+            (s * TAB_OUT, HOOK_BOT),
+            (s * xa, HOOK_BOT),
         ]
         solid = solid + prism_xz(hook_poly, y0, y1)
 
@@ -308,7 +333,7 @@ def main():
     write_binary_stl(OUT_DIR / "review-guard-c3-base.stl", t_base,
                      f"review-guard C3 mini box BASE {OX:.1f}x{OY:.1f}x{H0:.1f}mm PETG")
     write_binary_stl(OUT_DIR / "review-guard-c3-lid.stl", t_lid,
-                     f"review-guard C3 mini box LID {LID_W:.1f}x{LID_L:.1f}mm PETG print top-down")
+                     f"review-guard C3 mini box LID {OX:.1f}x{OY:.1f}mm PETG print top-down")
     write_binary_stl(OUT_DIR / "review-guard-c3-assembled.stl", np.concatenate([t_base, t_lid_asm]),
                      "review-guard C3 mini box ASSEMBLED (preview only)")
 
@@ -324,9 +349,11 @@ def main():
     print(f"出线孔: Ø{CABLE_DIA:.2f} mm，-Y 端壁（USB 口对面）x=0，圆心 z={H0:.2f}（分模面）；"
           f"底座下半圆 + 上盖上半圆（R{CABLE_R:.2f}），孔顶到盖顶留 {TOTAL_H - H0 - CABLE_R:.2f} mm")
     print(f"支撑台: {PED_W:.1f} x {PED_L:.1f} mm，台面 z={PCB_Z0:.2f}")
-    print(f"卡口: 两侧外壁，卡台凸出 {CATCH_P:.2f}，锁紧面 z={CATCH_Z:.2f}，卡臂厚 {ARM_T:.2f} × 宽 {ARM_W:.2f}，"
-          f"有效悬臂长 {H0 - CATCH_Z:.2f} mm")
-    print(f"上盖: {LID_W:.2f} x {LID_L:.2f} x {LID_T:.2f} mm + 定位圈深 {RING_D:.2f}（单侧间隙 {RING_GAP:.2f}）")
+    print(f"内卡口: 内壁凹槽深 {POCKET_D:.2f}、高 {POCKET_H:.2f}（z={POCKET_Z0:.2f}~{LOCK_Z:.2f}），"
+          f"上盖内卡臂厚 {ARM_T:.2f} × 宽 {ARM_W:.2f}，卡钩伸出 {HOOK_PROJ:.2f}、搭接 {HOOK_OVERLAP:.2f}，"
+          f"扣合间隙 {HOOK_PLAY:.2f}、顶面释放斜角 {HOOK_RAMP_DEG:.0f}°；侧壁 Ø{RELEASE_D:.1f} 解锁孔")
+    print(f"上盖: {OX:.2f} x {OY:.2f} x {LID_T:.2f} mm（与底座同轮廓，俯视完全重合）+ 定位圈深 {RING_D:.2f}"
+          f"（单侧间隙 {RING_GAP:.2f}）+ 内卡臂；出线孔上半圆在 -Y 端壁")
 
 
 if __name__ == "__main__":
