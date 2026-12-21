@@ -41,10 +41,10 @@ USB_OPEN_W = 9.12
 USB_OPEN_H = 3.44
 USB_OPEN_R = 1.50
 
-# 出线孔（5mm 线径，留 0.4 总间隙）
+# 出线孔（5mm 线径，留 0.4 总间隙）：开在 USB 口对面（-Y 端壁）正中，圆心位于分模面 z=H0
 CABLE_DIA = 5.40
-CABLE_Y = 20.60      # 出线孔中心 Y（靠 USB 端那排 5V/G/3.3V 焊盘一侧）
-CABLE_ABOVE_PCB = 2.60  # 出线孔中心高出板顶（线缆半径 2.5 + 0.1 间隙，贴板顶穿出）
+EXIT_Y0 = -1.0        # 出线半圆切刀沿 Y 的起止（贯穿 -Y 端壁与上盖该处定位圈即可）
+EXIT_Y1 = 3.40
 
 # 卡口（两根外置悬臂卡扣，分别位于左右两侧壁外侧正中）
 CATCH_Y = None       # None = 自动取 Y 方向中点
@@ -57,7 +57,7 @@ ARM_T = 1.00         # 卡臂厚度
 ARM_W = CATCH_W      # 卡臂宽度
 
 # 上盖
-LID_T = 1.40
+LID_T = 3.40          # 盖板厚：容纳出线孔上半圆 R2.7 后，孔顶到盖顶留 0.7 顶皮
 LID_W = 25.80        # 盖板宽（X），两侧各罩住卡臂并留 0.45 边
 LID_L = 27.00        # 盖板长（Y），前后各出 0.50
 RING_GAP = 0.15      # 内定位圈与内腔单侧间隙
@@ -82,9 +82,8 @@ OY = IY + 2 * T
 WO = OX / 2.0                 # 外壁面 |x|
 PCB_Z0 = FLOOR + PED_H        # 板底面高度（由支撑台决定）
 PCB_TOP = PCB_Z0 + PCB_T      # 板顶面高度
-# 以下三项都相对板顶取值，改 PCB_T 后其余结构自动跟随，无需手调
-H0 = PCB_TOP + 6.80           # 底座上沿高度（内腔留足 5mm 线缆在板上方通过）
-CABLE_Z = PCB_TOP + CABLE_ABOVE_PCB
+# 以下两项都相对板顶取值，改 PCB_T 后其余结构自动跟随，无需手调
+H0 = PCB_TOP + 6.80           # 底座上沿高度（内腔留足 5mm 线缆在板上方通过；同时是出线孔圆心高度）
 CATCH_Z = PCB_TOP + CATCH_ABOVE_PCB
 USB_ZC = PCB_TOP + USB_Z_ABOVE_PCB
 BOARD_Y0 = T + GAP_ANT
@@ -94,6 +93,8 @@ CATCH_Y = OY / 2.0 if CATCH_Y is None else CATCH_Y
 CABLE_R = CABLE_DIA / 2.0
 LID_Z0 = H0
 TOTAL_H = H0 + LID_T
+if LID_T < CABLE_R + 0.6:
+    raise SystemExit(f"LID_T={LID_T} 太小：需 > 出线半圆半径 {CABLE_R} + 0.6 顶皮")
 
 AI = WO + CATCH_P + CATCH_GAP   # 卡臂内侧面 |x|
 AO = AI + ARM_T                 # 卡臂外侧面 |x|
@@ -134,6 +135,11 @@ def cylinder_x(radius, x0, x1, y, z):
     return Manifold.cylinder(x1 - x0, radius, radius, 64).rotate([0.0, 90.0, 0.0]).translate((x0, y, z))
 
 
+def cylinder_y(radius, y0, y1, x, z):
+    """沿 +Y 从 y0 到 y1 的圆柱（用于 -Y 端壁出线半圆缺口）。"""
+    return Manifold.cylinder(y1 - y0, radius, radius, 96).rotate([-90.0, 0.0, 0.0]).translate((x, y0, z))
+
+
 # ---------------- 底座 ----------------
 def build_base():
     outer = box(-WO, WO, 0.0, OY, 0.0, H0)
@@ -146,9 +152,9 @@ def build_base():
     usb = usb.rotate([-90.0, 0.0, 0.0]).translate((0.0, T + IY - 0.5, USB_ZC))
     solid = solid - usb
 
-    # 出线孔：沿 X 贯穿 +X 侧壁
-    cable = cylinder_x(CABLE_R, IX / 2.0 - 0.5, WO + 0.5, CABLE_Y, CABLE_Z)
-    solid = solid - cable
+    # 出线孔下半圆：-Y 端壁（USB 口对面）顶边半圆缺口，圆心在分模面 z=H0
+    exit_cut = cylinder_y(CABLE_R, EXIT_Y0, EXIT_Y1, 0.0, H0)
+    solid = solid - exit_cut
 
     # 中央支撑台（板从下方托住，四周空出底部焊点）
     ped = box(-PED_W / 2.0, PED_W / 2.0, BOARD_YC - PED_L / 2.0, BOARD_YC + PED_L / 2.0,
@@ -218,6 +224,9 @@ def build_lid_assembled():
         pad = box(px - PAD_W / 2.0, px + PAD_W / 2.0, PAD_Y - PAD_L / 2.0, PAD_Y + PAD_L / 2.0,
                   pad_z0, pad_z1)
         solid = solid + pad
+
+    # 出线孔上半圆：与底座缺口在分模面对合成 Ø5.4 整圆；同时切掉该处内定位圈让线缆通过
+    solid = solid - cylinder_y(CABLE_R, EXIT_Y0, EXIT_Y1, 0.0, H0)
     return solid
 
 
@@ -312,7 +321,8 @@ def main():
           f"板底 z={PCB_Z0:.2f}，板顶 z={PCB_TOP:.2f}")
     print(f"USB-C 开口: {USB_OPEN_W:.2f} x {USB_OPEN_H:.2f} mm 圆角 R{USB_OPEN_R:.2f}，"
           f"中心 z={USB_ZC:.2f}；USB 口前端距外表面内缩 {(OY - (BOARD_Y1 + USB_PROTRUDE)):.2f} mm")
-    print(f"出线孔: Ø{CABLE_DIA:.2f} mm（+X 侧壁），中心 y={CABLE_Y:.2f}, z={CABLE_Z:.2f}")
+    print(f"出线孔: Ø{CABLE_DIA:.2f} mm，-Y 端壁（USB 口对面）x=0，圆心 z={H0:.2f}（分模面）；"
+          f"底座下半圆 + 上盖上半圆（R{CABLE_R:.2f}），孔顶到盖顶留 {TOTAL_H - H0 - CABLE_R:.2f} mm")
     print(f"支撑台: {PED_W:.1f} x {PED_L:.1f} mm，台面 z={PCB_Z0:.2f}")
     print(f"卡口: 两侧外壁，卡台凸出 {CATCH_P:.2f}，锁紧面 z={CATCH_Z:.2f}，卡臂厚 {ARM_T:.2f} × 宽 {ARM_W:.2f}，"
           f"有效悬臂长 {H0 - CATCH_Z:.2f} mm")
