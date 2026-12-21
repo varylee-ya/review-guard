@@ -179,7 +179,7 @@ python scripts/embed_icon.py dist/review-guard.exe
 
 ## 硬件（可选）
 
-灯带提醒需要 ESP32-C3 Mini + WS2812B 灯带（1 米 60 颗规格，截取 20 厘米 = 12 颗）。详见 [docs/HARDWARE.md](docs/HARDWARE.md) 与 [docs/FIRMWARE.md](docs/FIRMWARE.md)。不接硬件时，在设置窗口取消勾选「ESP32 灯带」即可只用声音/通知/托盘。
+灯带提醒需要 ESP32-C3 Mini + WS2812B 灯带（1 米 60 颗规格，截取 20 厘米 = 12 颗）。详见 [docs/HARDWARE.md](docs/HARDWARE.md) 与 [docs/FIRMWARE.md](docs/FIRMWARE.md)。不接硬件时，在设置窗口取消勾选「ESP32 灯带」即可只用声音/通知/托盘。外壳 STL 与参数化建模脚本见 [hardware/c3-box](hardware/c3-box)（ESP32-C3 小盒）与 [hardware/lightbox](hardware/lightbox)（灯箱）。
 
 ## 开源协议
 

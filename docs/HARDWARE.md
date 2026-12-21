@@ -54,16 +54,7 @@ ESP32 通过 USB 口与 PC 通讯，使用 USB CDC 虚拟串口：
 
 ## 外壳建模
 
-拿到实物后，请提供以下尺寸，即可用参数化建模（OpenSCAD）生成两个外壳的 STL：
+外壳模型（含参数化脚本、STL 与预览图）已放在 `hardware/` 目录：
 
-**ESP32 外壳**：
-- 开发板长 × 宽 × 高
-- USB 口位置与突出长度
-- 固定孔位置与孔径
-
-**灯带外壳**：
-- 灯带长 × 宽 × 高（含灯珠），预期长度 20 厘米、12 颗
-- 是否柔性和可弯曲
-- 安装方式（粘贴/螺丝/卡槽）
-
-建模产物将放入 `models/` 目录，随开源仓库一起发布，方便他人复刻打印。
+- **ESP32-C3 小盒**：`hardware/c3-box/` —— 适配 22.5 × 18.1 mm 的 ESP32-C3 SuperMini，底座 + 卡口上盖，USB-C 开口 9.12 × 3.44（R1.5），侧壁 Ø5.4 出线孔走 5mm 线；打印 `review-guard-c3-base.stl` 与 `review-guard-c3-lid.stl`。尺寸与板厚适配说明见 [hardware/c3-box/README.md](../hardware/c3-box/README.md)。
+- **200mm 灯箱**：`hardware/lightbox/` —— 适配 200 × 8mm WS2812B 灯带 + 1mm 磨砂亚克力灯板；打印 `review-guard-lightbox.stl`。尺寸与装配见 [hardware/lightbox/README.md](../hardware/lightbox/README.md)。
