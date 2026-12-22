@@ -6,7 +6,7 @@
 //!
 //! 保存后写回 config.toml，运行中的监控循环检测到文件变化后自动热加载。
 
-use crate::config::{Config, ExtractMode, LedConfig, TriggerMode, EFFECTS};
+use crate::config::{Config, ExtractMode, LedConfig, SoundConfig, TriggerMode, EFFECTS};
 use crate::notify::serial;
 use anyhow::{anyhow, Result};
 use std::cell::{Cell, RefCell};
@@ -87,6 +87,7 @@ const ID_SOUND_FILE: i32 = 1040;
 const ID_VOLUME: i32 = 1041;
 const ID_NOTIF_TITLE: i32 = 1042;
 const ID_BROWSE_SOUND: i32 = 1043;
+const ID_TEST_SOUND: i32 = 1044;
 const ID_SAVE: i32 = 1050;
 const ID_CANCEL: i32 = 1051;
 const ID_RESET: i32 = 1052;
@@ -1171,6 +1172,7 @@ unsafe extern "system" fn wndproc(
                     ID_PREV_NEW => preview(hwnd, ID_EFFECT_NEW),
                     ID_PREV_TASK => preview(hwnd, ID_EFFECT_TASK),
                     ID_BROWSE_SOUND => choose_sound_file(hwnd),
+                    ID_TEST_SOUND => test_sound(hwnd),
                     ID_ADVANCED => open_advanced(hwnd),
                     ID_RESET => fill_controls(hwnd, &Config::default()),
                     ID_SAVE => {
@@ -1385,6 +1387,7 @@ unsafe fn build_controls(hwnd: HWND, hinst: HINSTANCE, font: isize) {
     add(hwnd, "STATIC", "留空用内置提示音，支持 wav / mp3", LABEL_STYLE, 626, 400, 290, 20, 0, hinst, font);
     add(hwnd, "STATIC", "音量（0~1）", LABEL_STYLE, 470, 428, 150, 20, 0, hinst, font);
     add(hwnd, "EDIT", "", EDIT_STYLE, 626, 424, 80, 24, ID_VOLUME, hinst, font);
+    add(hwnd, "BUTTON", "测试声音", BTN_STYLE, 720, 424, 96, 24, ID_TEST_SOUND, hinst, font);
     add(hwnd, "STATIC", "通知标题", LABEL_STYLE, 470, 458, 150, 20, 0, hinst, font);
     add(hwnd, "EDIT", "", EDIT_STYLE, 626, 454, 280, 24, ID_NOTIF_TITLE, hinst, font);
 
@@ -1653,6 +1656,38 @@ unsafe fn choose_sound_file(hwnd: HWND) {
             set_text(hwnd, ID_SOUND_FILE, &path);
             set_status(hwnd, &format!("已选择音频文件：{}", path));
         }
+    }
+}
+
+/// 「测试声音」：按界面上当前（尚未保存）的音频文件与音量试听一次；失败原因直接弹窗
+unsafe fn test_sound(hwnd: HWND) {
+    let file = get_text(hwnd, ID_SOUND_FILE).trim().to_string();
+    let mut err: Option<String> = None;
+    let volume = parse_f64(hwnd, ID_VOLUME, "音量", &mut err).clamp(0.0, 1.0);
+    if let Some(e) = err {
+        set_status(hwnd, &format!("试听失败：{}", e));
+        msg_box(hwnd, &format!("试听失败：\n{}", e), MB_OK | MB_ICONWARNING);
+        return;
+    }
+    let base_dir = STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|st| st.cfg.base_dir.clone())
+            .unwrap_or_else(|| PathBuf::from("."))
+    });
+    let sc = SoundConfig { enabled: true, file, volume };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::notify::sound::SoundPlayer::test_play(&sc, &base_dir));
+    });
+    // 设备打开/文件解码失败通常很快返回；超过 600ms 视为已正常开始播放
+    match rx.recv_timeout(std::time::Duration::from_millis(600)) {
+        Ok(Ok(())) => set_status(hwnd, "试听完成"),
+        Ok(Err(e)) => {
+            set_status(hwnd, &format!("试听失败：{}", e));
+            msg_box(hwnd, &format!("试听失败：\n{}", e), MB_OK | MB_ICONWARNING);
+        }
+        Err(_) => set_status(hwnd, "正在试听当前提示音…"),
     }
 }
 

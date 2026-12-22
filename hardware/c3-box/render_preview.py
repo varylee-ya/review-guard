@@ -146,7 +146,7 @@ def make_preview():
     im3 = render(lid_asm, (W, H), view_dir=(0.8, -1.0, -0.85), zoom=1.15,
                  up=(0.0, 0.0, -1.0), margin=(130, 140))
     canvas.paste(im3, (0, 62 + H))
-    d.text((28, 62 + H + 18), "③ 上盖底面：定位圈（卡臂让位槽）+ 2 个内卡臂卡钩 + 2 处压紧块", font=font(22), fill=(72, 90, 108))
+    d.text((28, 62 + H + 18), "③ 上盖底面：定位圈 + 2 个内卡臂（根部加强筋 + 内侧限位筋）+ 2 处压紧块", font=font(22), fill=(72, 90, 108))
 
     # 右下：爆炸图
     im4 = render(exploded, (W, H), view_dir=(1.0, 1.15, 0.8), zoom=1.0, margin=(140, 170))
@@ -261,7 +261,7 @@ def make_dims():
     xr2 = P(G.WO + 2.9, 0)[0]
     dim_v(P(0, G.T)[1], P(0, G.T + G.IY)[1], xr2, "")
     d.text((xr2 + 6, 520), "内腔 22.8", font=f_tiny, fill=col_dim)
-    d.text((40, 800), "橙框：电路板；橙虚线：板顶压紧块；浅蓝：±X 内壁卡槽（深 0.45）；深蓝框：上盖内卡臂（2 处）", font=f_tiny, fill=(90, 105, 120))
+    d.text((40, 800), f"橙框：电路板；橙虚线：压紧块；浅蓝：±X 内壁卡槽（深 {G.POCKET_D:.2f}）；深蓝框：上盖内卡臂（根部加强筋+限位筋）", font=f_tiny, fill=(90, 105, 120))
     d.text((40, 826), f"焊线从 -Y 端壁正中的 Ø5.4 出线孔穿出（底座半圆 + 上盖半圆，分模面 z={G.H0:.1f} 对合）；侧壁 Ø{G.RELEASE_D:.0f} 孔可顶开卡臂", font=f_tiny, fill=(90, 105, 120))
 
     # ================= 正视图（USB 端 +Y 壁） =================
@@ -325,7 +325,7 @@ def make_dims():
           E(-G.WO - 1.2, 0)[0], "Ø5.4", dx=-54, col=(35, 95, 140))
     d.text((872, 962), "Ø5.4 出线孔 = 底座下半圆 + 上盖上半圆（R2.7，圆心在分模面 z=11.0）", font=f_tiny, fill=(35, 95, 140))
     d.text((872, 992), f"上盖与底座同轮廓 21.8×26.0，四周齐平无外凸；孔顶到盖顶留 {G.TOTAL_H - G.H0 - G.CABLE_R:.1f} 顶皮", font=f_tiny, fill=(90, 105, 120))
-    d.text((872, 1022), f"内卡口：内壁凹槽深 {G.POCKET_D:.2f}、高 {G.POCKET_H:.1f}；卡臂厚 {G.ARM_T:.1f}、搭接 {G.HOOK_OVERLAP:.2f}；侧壁 Ø{G.RELEASE_D:.0f} 解锁孔", font=f_tiny, fill=(90, 105, 120))
+    d.text((872, 1022), f"防断内卡口：凹槽深 {G.POCKET_D:.2f}；卡臂厚 {G.ARM_T:.2f}、搭接 {G.HOOK_OVERLAP:.2f}；根部加强筋 {G.ROOT_FILLET:.1f} + 限位筋间隙 {G.RIB_GAP:.2f}；侧壁 Ø{G.RELEASE_D:.0f} 解锁孔", font=f_tiny, fill=(90, 105, 120))
 
     out = HERE / "preview_dims.png"
     canvas.save(out)

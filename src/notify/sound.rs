@@ -35,6 +35,12 @@ impl SoundPlayer {
         })
     }
 
+    /// 试听（设置界面「测试声音」按钮用）：按给定配置同步播放一次，直接把失败原因返回给界面
+    pub fn test_play(cfg: &SoundConfig, base_dir: &Path) -> Result<()> {
+        let player = Self::new(cfg, base_dir)?;
+        play_blocking(player.file.as_deref(), player.volume)
+    }
+
     /// 播放一次。在独立线程中执行，前一次未播完时跳过，避免叠加。
     pub fn play(&self) -> Result<()> {
         if self.playing.swap(true, Ordering::SeqCst) {

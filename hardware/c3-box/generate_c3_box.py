@@ -49,18 +49,21 @@ EXIT_Y1 = 3.40
 # 内卡口：盒内壁上的锁定凹槽 + 上盖内侧的弹性卡扣（全部藏在内腔里，上盖与底座同轮廓、无外凸）
 CATCH_Y = None          # None = 自动取 Y 方向中点
 CATCH_W = 5.00          # 卡扣宽度（沿 Y）
-POCKET_D = 0.45         # 内壁凹槽深度（向壁内凹，不占内腔净宽）
+POCKET_D = 0.35         # 内壁凹槽深度（向壁内凹，不占内腔净宽；≥ 搭接量 + 0.10）
 POCKET_ABOVE_PCB = 1.90 # 凹槽顶面（锁紧面）高出板顶
 POCKET_H = 1.00         # 凹槽高度
 HOOK_PLAY = 0.03        # 扣合后卡钩与锁紧面的竖直间隙（越小越“扣严”）
-HOOK_OVERLAP = 0.30     # 卡钩顶面搭在锁紧面上的宽度（搭接量）
-HOOK_TIP_H = 0.25       # 卡钩外端竖直段高度
+HOOK_OVERLAP = 0.20     # 卡钩顶面搭在锁紧面上的宽度（搭接量；减小可降低卡臂弯曲应变，防掰断）
+HOOK_TIP_H = 0.30       # 卡钩外端竖直段高度（加厚卡钩尖端，防钩尖崩裂）
 HOOK_RAMP_DEG = 20.0    # 卡钩顶面释放斜面（相对水平；平拉可退扣，角度越小越牢）
-TAB_GAP = 0.15          # 卡臂外侧面到内壁的间隙
-ARM_T = 0.90            # 卡臂厚度
+TAB_GAP = 0.10          # 卡臂外侧面到内壁的间隙（越小，合盖时卡臂需要内收的量越小）
+ARM_T = 0.85            # 卡臂厚度（约 0.4 喷嘴两圈壁，太厚反而应变大、易断）
 ARM_W = CATCH_W         # 卡臂宽度
 SLOT_GAP = 0.50         # 定位圈在卡臂两侧的让位槽宽（让卡臂能独立弹性变形）
 RELEASE_D = 2.00        # 侧壁解锁小孔直径（细针伸入顶开卡扣即可开盖）
+ROOT_FILLET = 1.20      # 卡臂根部内侧三角加强筋（45° 过渡，消除根部尖角应力集中）
+RIB_GAP = 0.65          # 卡臂内侧限位筋与卡臂的间隙（允许正常内收，防止用力过猛掰断）
+RIB_T = 0.80            # 限位筋厚度
 
 # 上盖（盖板外轮廓 = 底座外轮廓 OX × OY，俯视完全重合）
 LID_T = 3.40          # 盖板厚：容纳出线孔上半圆 R2.7 后，孔顶到盖顶留 0.7 顶皮
@@ -121,6 +124,15 @@ if IX / 2.0 + POCKET_D < HOOK_X + 0.10:
     raise SystemExit("凹槽深度不足：需 POCKET_D ≥ 搭接量 + 0.10")
 if HOOK_Z_IN - HOOK_Z_EDGE >= 0.25:
     raise SystemExit("卡钩顶面高于凹槽顶过多，可能干涉内壁")
+# 合盖/开盖时卡臂需要的内收量（卡钩伸出量）必须小于限位筋间隙，否则正常扣合就会顶到限位筋
+ARM_TRAVEL = HOOK_X - TAB_OUT
+if ARM_TRAVEL >= RIB_GAP - 0.15:
+    raise SystemExit(f"卡臂内收量 {ARM_TRAVEL:.2f} 接近限位筋间隙 {RIB_GAP:.2f}，请增大 RIB_GAP")
+if TAB_OUT - ARM_T - RIB_GAP - RIB_T <= -IX / 2.0 + 0.5:
+    raise SystemExit("限位筋过厚，已接近内腔中线")
+RIB_X0 = TAB_IN - RIB_GAP          # 限位筋朝卡臂一侧的表面 |x|
+RIB_X1 = RIB_X0 - RIB_T            # 限位筋内侧表面 |x|
+RIB_Z0 = HOOK_Z_EDGE               # 限位筋下端（与卡钩顶面同高，避免挡到卡钩）
 
 
 # ---------------- 几何辅助 ----------------
@@ -218,19 +230,23 @@ def build_lid_assembled():
     y0, y1 = CATCH_Y - ARM_W / 2.0, CATCH_Y + ARM_W / 2.0
     for s in (1, -1):
         if s > 0:
-            sx0, sx1 = TAB_IN - 0.35, TAB_OUT + 0.35
+            sx0, sx1 = TAB_IN - ROOT_FILLET - 0.35, TAB_OUT + 0.35
         else:
-            sx0, sx1 = -(TAB_OUT + 0.35), -(TAB_IN - 0.35)
+            sx0, sx1 = -(TAB_OUT + 0.35), -(TAB_IN - ROOT_FILLET - 0.35)
         slot = box(sx0, sx1, y0 - SLOT_GAP, y1 + SLOT_GAP, H0 - RING_D - 0.30, H0 - 0.01)
         ring = ring - slot
     solid = plate + ring
     for s in (1, -1):
-        if s > 0:
-            tab = box(TAB_IN, TAB_OUT, y0, y1, HOOK_BOT, H0 + 0.10)
-        else:
-            tab = box(-TAB_OUT, -TAB_IN, y0, y1, HOOK_BOT, H0 + 0.10)
-        solid = solid + tab
-        # 卡钩：缓坡锁紧顶面（约 12° 释放斜面）+ 外端竖直段 + 45° 导入斜面
+        # 卡臂：根部内侧带 45° 三角加强筋（将根部弯矩分散到更长的斜边上，避免根部尖角一掰就断）
+        arm_poly = [
+            (s * TAB_IN, HOOK_BOT),
+            (s * TAB_OUT, HOOK_BOT),
+            (s * TAB_OUT, H0 + 0.10),
+            (s * (TAB_IN - ROOT_FILLET), H0 + 0.10),
+            (s * TAB_IN, H0 - ROOT_FILLET),
+        ]
+        solid = solid + prism_xz(arm_poly, y0, y1)
+        # 卡钩：缓坡锁紧顶面（约 20° 释放斜面）+ 外端竖直段 + 45° 导入斜面
         xa = TAB_IN + 0.20
         hook_poly = [
             (s * xa, HOOK_Z_IN),
@@ -240,6 +256,10 @@ def build_lid_assembled():
             (s * xa, HOOK_BOT),
         ]
         solid = solid + prism_xz(hook_poly, y0, y1)
+        # 限位筋：从盖板向下伸到卡钩上方，位于卡臂内侧留 RIB_GAP 间隙；卡臂内收超过间隙即被挡住，
+        # 正常扣合（内收 ARM_TRAVEL）不接触，防止用针/手指顶过头把卡臂掰断
+        rx0, rx1 = sorted((s * RIB_X0, s * RIB_X1))
+        solid = solid + box(rx0, rx1, y0, y1, RIB_Z0, H0 + 0.10)
 
     # 板顶压紧块（压在 PCB 顶面靠天线端两侧，避免板在盒内上下松动）
     pad_z1 = H0 + 0.10
@@ -352,6 +372,8 @@ def main():
     print(f"内卡口: 内壁凹槽深 {POCKET_D:.2f}、高 {POCKET_H:.2f}（z={POCKET_Z0:.2f}~{LOCK_Z:.2f}），"
           f"上盖内卡臂厚 {ARM_T:.2f} × 宽 {ARM_W:.2f}，卡钩伸出 {HOOK_PROJ:.2f}、搭接 {HOOK_OVERLAP:.2f}，"
           f"扣合间隙 {HOOK_PLAY:.2f}、顶面释放斜角 {HOOK_RAMP_DEG:.0f}°；侧壁 Ø{RELEASE_D:.1f} 解锁孔")
+    print(f"防断加强: 卡臂根部 {ROOT_FILLET:.2f} 三角加强筋；内侧限位筋间隙 {RIB_GAP:.2f}（正常扣合内收 {ARM_TRAVEL:.2f}），"
+          f"卡臂估算最大弯曲应变约 {3 * ARM_T * ARM_TRAVEL / (2 * (H0 - HOOK_Z_EDGE + 0.8) ** 2) * 100:.2f}%")
     print(f"上盖: {OX:.2f} x {OY:.2f} x {LID_T:.2f} mm（与底座同轮廓，俯视完全重合）+ 定位圈深 {RING_D:.2f}"
           f"（单侧间隙 {RING_GAP:.2f}）+ 内卡臂；出线孔上半圆在 -Y 端壁")
 
