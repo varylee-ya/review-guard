@@ -262,7 +262,7 @@ async fn monitor_loop(cfg_path: PathBuf, mut cfg: Config, tray: TrayHandle) {
             if let Err(e) = browser::ensure_browser(&cfg).await {
                 eprintln!("[浏览器] {}", e);
                 eprintln!("[浏览器] {} 秒后重试...", interval.as_secs());
-                tokio::time::sleep(interval).await;
+                sleep_with_tick(interval, &notifier).await;
                 continue;
             }
             let keyword = if cfg.browser.use_url_keyword {
@@ -279,7 +279,7 @@ async fn monitor_loop(cfg_path: PathBuf, mut cfg: Config, tray: TrayHandle) {
                 Err(e) => {
                     eprintln!("[CDP] 连接失败: {}", e);
                     eprintln!("[CDP] {} 秒后重试...", interval.as_secs());
-                    tokio::time::sleep(interval).await;
+                    sleep_with_tick(interval, &notifier).await;
                     continue;
                 }
             }
@@ -299,13 +299,28 @@ async fn monitor_loop(cfg_path: PathBuf, mut cfg: Config, tray: TrayHandle) {
                 eprintln!("[监测] 本轮出错: {}", e);
                 eprintln!("[监测] 判定 CDP 连接失效，将重新连接");
                 client = None;
-                tokio::time::sleep(interval).await;
+                sleep_with_tick(interval, &notifier).await;
                 continue;
             }
         }
 
-        tokio::time::sleep(interval).await;
+        sleep_with_tick(interval, &notifier).await;
     }
+}
+
+/// 分段休眠：休眠期间持续调用 notifier.tick()，保证新任务提醒灯能按秒级精度自动熄灭
+async fn sleep_with_tick(total: Duration, notifier: &Notifier) {
+    const STEP: Duration = Duration::from_millis(200);
+    let deadline = tokio::time::Instant::now() + total;
+    loop {
+        notifier.tick();
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        tokio::time::sleep((deadline - now).min(STEP)).await;
+    }
+    notifier.tick();
 }
 
 async fn run_once(

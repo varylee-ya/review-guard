@@ -310,6 +310,8 @@ pub struct LedConfig {
     pub step_delay_ms: u64,
     /// 整体亮度 0-100
     pub brightness: u8,
+    /// 新任务提醒灯自动熄灭时间（秒）；0 表示不自动熄灭（保持到任务清空）
+    pub new_light_secs: u64,
 }
 
 impl Default for LedConfig {
@@ -322,6 +324,7 @@ impl Default for LedConfig {
             new_color: "255,160,0".to_string(),
             step_delay_ms: 60,
             brightness: 70,
+            new_light_secs: 10,
         }
     }
 }
@@ -395,6 +398,9 @@ impl Config {
         }
         if self.led.brightness > 100 {
             return Err(anyhow!("led.brightness 需在 0~100 之间"));
+        }
+        if self.led.new_light_secs > 86_400 {
+            return Err(anyhow!("led.new_light_secs 需在 0~86400 之间（0 表示不自动熄灭）"));
         }
         Ok(())
     }

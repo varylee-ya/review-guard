@@ -101,3 +101,5 @@ new_color = "255,160,0"
 step_delay_ms = 60
 # 整体亮度 0~100
 brightness = 70
+# 新任务提醒灯自动熄灭时间（秒）；new 模式下新任务灯效点亮后经过该时间熄灭，0 表示不自动熄灭
+new_light_secs = 10

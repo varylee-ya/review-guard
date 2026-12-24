@@ -46,6 +46,7 @@ pub mod tray {
 
 use crate::config::{Config, TriggerMode};
 use crate::detector::Decision;
+use std::time::{Duration, Instant};
 use desktop::DesktopNotifier;
 use serial::{LightCommand, SerialBridge};
 use sound::SoundPlayer;
@@ -59,6 +60,8 @@ pub struct Notifier {
     tray: Option<TrayHandle>,
     /// new 模式下本次运行是否已提醒过新任务（决定平稳状态是否保持新任务灯效）
     new_alert_active: std::cell::Cell<bool>,
+    /// new 模式下新任务提醒灯的自动熄灭时刻（None = 不自动熄灭）
+    new_light_deadline: std::cell::Cell<Option<Instant>>,
 }
 
 impl Notifier {
@@ -70,6 +73,7 @@ impl Notifier {
             serial: None,
             tray,
             new_alert_active: std::cell::Cell::new(false),
+            new_light_deadline: std::cell::Cell::new(None),
         };
         n.reload_channels(cfg);
         n
@@ -170,9 +174,23 @@ impl Notifier {
             };
             s.send(cmd);
         }
-        // new 模式：新任务提醒点亮后保持「新任务灯效」；any 模式不算 new 提醒
-        self.new_alert_active
-            .set(matches!(self.cfg.monitor.trigger_mode, TriggerMode::New));
+        // new 模式：新任务提醒点亮后保持「新任务灯效」，按配置时间自动熄灭；
+        // any 模式不算 new 提醒，灯效由「有任务」逻辑维持
+        match self.cfg.monitor.trigger_mode {
+            TriggerMode::New => {
+                self.new_alert_active.set(true);
+                let secs = self.cfg.led.new_light_secs;
+                self.new_light_deadline.set(if secs == 0 {
+                    None
+                } else {
+                    Some(Instant::now() + Duration::from_secs(secs))
+                });
+            }
+            TriggerMode::Any => {
+                self.new_alert_active.set(false);
+                self.new_light_deadline.set(None);
+            }
+        }
 
         self.update_tray(task_count);
     }
@@ -182,6 +200,7 @@ impl Notifier {
     /// - new 模式：不点亮「有任务」灯效——已提醒过新任务时保持「新任务」灯效，
     ///   本次运行尚未提醒过新任务（如刚启动、或从 any 切换过来）时确保灯带熄灭
     pub fn steady(&self, task_count: usize) {
+        self.tick();
         if let Some(s) = &self.serial {
             match self.cfg.monitor.trigger_mode {
                 TriggerMode::Any => s.send(LightCommand::Task {
@@ -198,9 +217,28 @@ impl Notifier {
         self.update_tray(task_count);
     }
 
+    /// 定时检查：new 模式下新任务提醒灯到达熄灭时间后自动全黑（托盘高亮不受影响）
+    pub fn tick(&self) {
+        if !matches!(self.cfg.monitor.trigger_mode, TriggerMode::New) {
+            return;
+        }
+        let Some(deadline) = self.new_light_deadline.get() else {
+            return;
+        };
+        if Instant::now() < deadline {
+            return;
+        }
+        self.new_light_deadline.set(None);
+        self.new_alert_active.set(false);
+        if let Some(s) = &self.serial {
+            s.send(LightCommand::Clear);
+        }
+    }
+
     /// 无任务：灯带全黑，托盘恢复空闲
     pub fn set_idle(&self) {
         self.new_alert_active.set(false);
+        self.new_light_deadline.set(None);
         if let Some(t) = &self.tray {
             t.set(TrayState::Idle);
         }

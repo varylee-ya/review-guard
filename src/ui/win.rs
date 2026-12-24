@@ -88,6 +88,7 @@ const ID_VOLUME: i32 = 1041;
 const ID_NOTIF_TITLE: i32 = 1042;
 const ID_BROWSE_SOUND: i32 = 1043;
 const ID_TEST_SOUND: i32 = 1044;
+const ID_NEW_LIGHT_SECS: i32 = 1045;
 const ID_SAVE: i32 = 1050;
 const ID_CANCEL: i32 = 1051;
 const ID_RESET: i32 = 1052;
@@ -1345,6 +1346,8 @@ unsafe fn build_controls(hwnd: HWND, hinst: HINSTANCE, font: isize) {
     add(hwnd, "STATIC", "提醒规则", LABEL_STYLE, 24, 364, 300, 20, 0, hinst, font);
     add(hwnd, "STATIC", "刷新间隔（秒）", LABEL_STYLE, 24, 390, 122, 20, 0, hinst, font);
     add(hwnd, "EDIT", "", EDIT_STYLE, 152, 386, 80, 24, ID_INTERVAL, hinst, font);
+    add(hwnd, "STATIC", "新任务灯熄灭（秒）", LABEL_STYLE, 248, 390, 134, 20, 0, hinst, font);
+    add(hwnd, "EDIT", "", EDIT_STYLE, 386, 386, 56, 24, ID_NEW_LIGHT_SECS, hinst, font);
     add(hwnd, "STATIC", "触发模式", LABEL_STYLE, 24, 418, 122, 20, 0, hinst, font);
     add(hwnd, "BUTTON", "有任务就提醒", RADIO_STYLE | WS_GROUP, 152, 416, 130, 22, ID_RADIO_ANY, hinst, font);
     add(hwnd, "BUTTON", "有新增任务才提醒", RADIO_STYLE, 288, 416, 170, 22, ID_RADIO_NEW, hinst, font);
@@ -1753,6 +1756,7 @@ unsafe fn fill_controls(hwnd: HWND, c: &Config) {
     set_check(hwnd, ID_RADIO_NEW, !any);
 
     set_text(hwnd, ID_INTERVAL, &c.monitor.refresh_interval_secs.to_string());
+    set_text(hwnd, ID_NEW_LIGHT_SECS, &c.led.new_light_secs.to_string());
     set_text(hwnd, ID_START_URL, &c.browser.start_url);
     select_browser(hwnd, &c.browser.browser);
     set_check(hwnd, ID_CHK_AUTOLAUNCH, c.browser.auto_launch);
@@ -1830,6 +1834,11 @@ unsafe fn read_led(hwnd: HWND, err: &mut Option<String>) -> LedConfig {
     led.effect_task = combo_effect(hwnd, ID_EFFECT_TASK);
     led.new_color = get_text(hwnd, ID_COLOR_NEW).trim().to_string();
     led.task_color = get_text(hwnd, ID_COLOR_TASK).trim().to_string();
+    let secs = parse_i64(hwnd, ID_NEW_LIGHT_SECS, "新任务灯熄灭（秒）", err);
+    if !(0..=86_400).contains(&secs) && err.is_none() {
+        *err = Some("「新任务灯熄灭（秒）」需在 0~86400 之间（0 表示不自动熄灭）".to_string());
+    }
+    led.new_light_secs = secs.clamp(0, 86_400) as u64;
     led
 }
 
