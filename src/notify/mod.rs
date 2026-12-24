@@ -57,6 +57,8 @@ pub struct Notifier {
     desktop: Option<DesktopNotifier>,
     serial: Option<SerialBridge>,
     tray: Option<TrayHandle>,
+    /// new 模式下本次运行是否已提醒过新任务（决定平稳状态是否保持新任务灯效）
+    new_alert_active: std::cell::Cell<bool>,
 }
 
 impl Notifier {
@@ -67,6 +69,7 @@ impl Notifier {
             desktop: None,
             serial: None,
             tray,
+            new_alert_active: std::cell::Cell::new(false),
         };
         n.reload_channels(cfg);
         n
@@ -167,23 +170,37 @@ impl Notifier {
             };
             s.send(cmd);
         }
+        // new 模式：新任务提醒点亮后保持「新任务灯效」；any 模式不算 new 提醒
+        self.new_alert_active
+            .set(matches!(self.cfg.monitor.trigger_mode, TriggerMode::New));
 
         self.update_tray(task_count);
     }
 
-    /// 有任务但没有新触发（new 模式下的平稳状态）：灯带切到「有任务」灯效，托盘保持高亮
+    /// 有任务但没有新触发的平稳状态：托盘保持高亮；
+    /// - any 模式：灯带切到「有任务」灯效；
+    /// - new 模式：不点亮「有任务」灯效——已提醒过新任务时保持「新任务」灯效，
+    ///   本次运行尚未提醒过新任务（如刚启动、或从 any 切换过来）时确保灯带熄灭
     pub fn steady(&self, task_count: usize) {
         if let Some(s) = &self.serial {
-            s.send(LightCommand::Task {
-                count: task_count,
-                effect: self.cfg.led.effect_task.clone(),
-            });
+            match self.cfg.monitor.trigger_mode {
+                TriggerMode::Any => s.send(LightCommand::Task {
+                    count: task_count,
+                    effect: self.cfg.led.effect_task.clone(),
+                }),
+                TriggerMode::New => {
+                    if !self.new_alert_active.get() {
+                        s.send(LightCommand::Clear);
+                    }
+                }
+            }
         }
         self.update_tray(task_count);
     }
 
     /// 无任务：灯带全黑，托盘恢复空闲
     pub fn set_idle(&self) {
+        self.new_alert_active.set(false);
         if let Some(t) = &self.tray {
             t.set(TrayState::Idle);
         }
