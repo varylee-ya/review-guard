@@ -47,7 +47,7 @@
 | `task_selector` | 单个任务项的 CSS 选择器，仅 `extract_mode = "selector"` 时使用；`auto` 模式下忽略 |
 | `task_id_attr` | 任务唯一 ID 的属性名。留空时自动优先使用 `data-task-id`、`data-id`、`data-key` 等，否则用任务文本内容作为 ID |
 | `trigger_mode` | `any` 或 `new` |
-| `state_file` | 状态文件路径，保存已提醒的任务 ID |
+| `state_file` | 状态文件路径，保存已提醒的任务 ID 与上次任务总数 |
 
 ### [ui]
 
@@ -130,7 +130,7 @@
 | 模式 | 行为 | 适用场景 |
 |---|---|---|
 | `any` | 每次刷新只要有任务就提醒（使用 `effect_task` 灯效） | 希望你持续关注，任务处理完前反复提醒 |
-| `new` | 只有出现新任务才提醒（新任务用 `effect_new`，之后切 `effect_task`） | 只关心新增，不想被存量任务反复打扰 |
+| `new` | 只有出现新任务才提醒（新任务用 `effect_new`，之后切 `effect_task`）；分页列表按“未见过的新任务 ID”或“任务总数增加”判断，处理完任务使总数减少不算新增 | 只关心新增，不想被存量任务反复打扰 |
 
 `new` 模式会把提醒过的任务 ID 记入 `state_file`，重启程序后仍不会重复提醒旧任务。删除该文件即重置基准。
 

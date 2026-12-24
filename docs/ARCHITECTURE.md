@@ -48,7 +48,7 @@ CDP 是 Chrome 开发者工具的底层协议。浏览器以 `--remote-debugging
 3. 若当前页面为登录/扫码界面（URL 特征或密码输入框），跳过刷新等待手动登录
 4. `Page.reload` 刷新页面（保留 Cookie 与登录态）
 5. 等待 `Page.loadEventFired` 事件（最多 15 秒；不支持时回退轮询 `document.readyState`）
-6. `Runtime.evaluate` 注入 JS 读取任务 ID 列表：默认 `extract_mode = auto` 自动识别（`data-task-id` 优先，其次按重复列表/表格行与操作按钮、关键词打分）；`selector` 模式才使用 CSS 选择器。程序会遍历浏览器中所有 frame（含 iframe）的执行上下文分别执行识别脚本，取识别到任务/列表的那个 frame；任务列表在 iframe 内时只对该 frame 执行 `location.reload()` 刷新，不刷新外层页面（避免丢失外层系统的标签页状态）。分页表格会读取分页合计（如“共 24 记录”），在任务 ID 列表中追加 `#total=<合计>` 并把任务数记为合计值，保证翻页后的新任务也能触发 `new` 模式提醒
+6. `Runtime.evaluate` 注入 JS 读取任务 ID 列表：默认 `extract_mode = auto` 自动识别（`data-task-id` 优先，其次按重复列表/表格行与操作按钮、关键词打分）；`selector` 模式才使用 CSS 选择器。程序会遍历浏览器中所有 frame（含 iframe）的执行上下文分别执行识别脚本，取识别到任务/列表的那个 frame；任务列表在 iframe 内时只对该 frame 执行 `location.reload()` 刷新，不刷新外层页面（避免丢失外层系统的标签页状态）。分页表格会读取分页合计（如“共 24 记录”）并把任务数记为合计值（合计不再作为合成任务 ID 混入 `ids`）；状态文件同时记录上次任务总数，`new` 模式下仅当出现未见过的行 ID 或总数“增加”时才提醒，处理完任务导致总数减少不会误报新增，翻页后在其它页出现的新任务也能通过总数增加触发提醒
 7. `Detector` 按触发模式判断是否需要提醒
 8. 触发提醒：所有勾选的通道同时执行；无任务时托盘恢复空闲、灯带全黑
 9. 休眠 `refresh_interval_secs` 后进入下一轮

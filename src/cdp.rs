@@ -1131,7 +1131,8 @@ const AUTO_EXTRACT_JS: &str = r#"(function(){
     var count = out.length;
     var total = paginationTotal();
     if(count > 0 && total > count){
-      ids.push('#total=' + total);
+      // 只把分页合计记到 count（托盘/提示显示总数），不混入 ids：
+      // 否则合计变化（尤其处理完任务后总数减少）会被 new 模式当成“新增任务”误提醒
       count = total;
     }
     return {ids: ids, count: count, auto: tag, rows: out.length};
@@ -1146,7 +1147,7 @@ const AUTO_EXTRACT_JS: &str = r#"(function(){
     }catch(e){}
     if((!res.count || res.count === 0)){
       var total = paginationTotal();
-      if(total > 0){ res.ids = ['#total=' + total]; res.count = total; res.auto = 'pagination'; }
+      if(total > 0){ res.ids = []; res.count = total; res.auto = 'pagination'; }
     }
     return res;
   }
